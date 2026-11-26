@@ -1,4 +1,4 @@
-import { createContext, useContext, useSyncExternalStore } from 'react';
+import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import { makeMutable, type SharedValue } from 'react-native-reanimated';
 
 /**
@@ -114,4 +114,20 @@ export const useProgressValue = <T>(select: (snapshot: ProgressSnapshot) => T): 
   const getSelection = () => select(store.getSnapshot());
   // The same snapshot for server rendering, which React requires there
   return useSyncExternalStore(store.subscribe, getSelection, getSelection);
+};
+
+/**
+ * The playback position while `following`, otherwise the last one read: a component that isn't seen (a bar in
+ * faded-out controls) then skips the re-render on every progress event, and shows the current position once it follows
+ * again.
+ * @internal
+ */
+export const useHeldProgress = (following: boolean): ProgressSnapshot => {
+  const store = useProgressStore();
+  const held = useRef(store.getSnapshot());
+  const getSnapshot = () => {
+    if (following) held.current = store.getSnapshot();
+    return held.current;
+  };
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 };

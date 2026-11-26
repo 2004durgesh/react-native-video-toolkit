@@ -6,7 +6,8 @@ import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-han
 import { VideoProvider, useVideo } from '../../providers';
 import { VideoPlayer } from '../VideoPlayer';
 import { DefaultLayout } from '../../layouts/DefaultLayout';
-import type { VideoPlayerConfig } from '../../types';
+import { ProgressBar } from '../controls/ProgressBar';
+import type { SliderProps, VideoPlayerConfig } from '../../types';
 
 const Inspector = ({ handle }: { handle: Ref<ReturnType<typeof useVideo>> }) => {
   const video = useVideo();
@@ -109,5 +110,41 @@ describe('DefaultLayout', () => {
     await act(() => fireEvent.press(screen.getByTestId('video-settings-rate')));
     await act(() => fireEvent.press(screen.getByTestId('video-settings-rate-1.5')));
     expect(state().playbackRate).toBe(1.5);
+  });
+});
+
+describe('ProgressBar with a custom Slider', () => {
+  it('holds its position while the controls are hidden, and catches up when they show', async () => {
+    const values: number[] = [];
+    const Slider = ({ value }: SliderProps) => {
+      values.push(value);
+      return null;
+    };
+    await render(
+      <GestureHandlerRootView>
+        <VideoProvider config={{ autoPlay: false }} components={{ Slider }}>
+          <VideoPlayer source={{ uri: 'https://example.com/movie.mp4' }}>
+            <Inspector handle={handle} />
+            <ProgressBar />
+          </VideoPlayer>
+        </VideoProvider>
+      </GestureHandlerRootView>
+    );
+    const progress = (currentTime: number) =>
+      act(() =>
+        screen
+          .getByTestId('native-video')
+          .props.onProgress?.({ currentTime, playableDuration: currentTime + 10, seekableDuration: 60 })
+      );
+
+    await progress(5);
+    expect(values.at(-1)).toBe(5);
+    await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: false }));
+    const rendersWhenHidden = values.length;
+    await progress(6);
+    await progress(7);
+    expect(values).toHaveLength(rendersWhenHidden);
+    await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: true }));
+    expect(values.at(-1)).toBe(7);
   });
 });

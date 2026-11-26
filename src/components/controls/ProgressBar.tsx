@@ -1,8 +1,7 @@
 import { type ReactNode } from 'react';
 import { Pressable, View, StyleSheet, type ViewStyle, type StyleProp } from 'react-native';
-import { useProgress } from '../../hooks';
 import { usePlayerCommands } from '../../providers/PlayerCommands';
-import { useProgressStore } from '../../providers/ProgressStore';
+import { useHeldProgress, useProgressStore } from '../../providers/ProgressStore';
 import { useVideoSelector, useVideoComponents } from '../../providers';
 import { useControlsController } from '../../providers/ControlsController';
 import { DefaultSlider, SliderView } from '../defaults/DefaultSlider';
@@ -84,11 +83,13 @@ const SharedValueProgressBar = (props: ProgressBarProps): React.ReactElement => 
 };
 
 /**
- * A custom `Slider` takes the position as plain numbers, so this bar re-renders on every progress event.
+ * A custom `Slider` takes the position as plain numbers, so this bar re-renders on every progress event while the
+ * controls show. Hidden controls stay mounted (they fade), and the bar holds its position until they show again.
  */
 const PropsProgressBar = (props: ProgressBarProps): React.ReactElement => {
   const slider = useProgressBarSlider(props);
-  const { currentTime, playableDuration } = useProgress();
+  const controlsVisible = useVideoSelector((state) => state.controlsVisible);
+  const { currentTime, playableDuration } = useHeldProgress(controlsVisible);
   const { Slider } = useVideoComponents();
 
   return (
