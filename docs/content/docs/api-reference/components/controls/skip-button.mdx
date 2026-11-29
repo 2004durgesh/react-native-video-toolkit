@@ -1,0 +1,53 @@
+---
+title: 'SkipButton'
+description: 'A "Skip intro" button that takes the TV remote as it appears'
+---
+
+## Usage
+
+Show it while the position is inside the part to skip, and seek past it in `onPress`. It renders where you place it, fading in and out with `visible`. To keep it on screen while the controls are hidden, place it outside them, in a [`VideoPlayer.Overlay`](../display/video-overlay):
+
+```tsx
+import { DefaultLayout, VideoPlayer, useProgress } from 'react-native-video-toolkit';
+
+const SkipIntro = ({ intro }: { intro: { start: number; end: number } }) => {
+  const { currentTime, seek } = useProgress();
+  return (
+    <VideoPlayer.SkipButton
+      label="Skip intro"
+      visible={currentTime >= intro.start && currentTime < intro.end}
+      onPress={() => seek(intro.end)}
+    />
+  );
+};
+
+export const Player = ({ episode }) => (
+  <VideoPlayer source={{ uri: episode.url }}>
+    <DefaultLayout title={episode.title} />
+    <VideoPlayer.Overlay style={{ alignItems: 'flex-end', justifyContent: 'flex-end', padding: 24, paddingBottom: 96 }}>
+      <SkipIntro intro={episode.intro} />
+    </VideoPlayer.Overlay>
+  </VideoPlayer>
+);
+```
+
+On phones and the web it's a plain button. On TV it takes the remote's focus as it appears, with the controls shown or hidden, so one press of select skips. See [TV](../../../tv#skip-button).
+
+---
+
+## Props
+
+| Prop            | Type                   | Required | Default      | Description                                                                                                                |
+| --------------- | ---------------------- | -------- | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `label`         | `string`               | Yes      | –            | The button's text, such as `"Skip intro"`. Screen readers announce it, also when `children` replace it.                    |
+| `onPress`       | `() => void`           | Yes      | –            | Called when the button is pressed. Seek past the part here.                                                                |
+| `visible`       | `boolean`              | No       | `true`       | Whether to show the button. It fades in and out, and takes no taps (and on TV no focus) while hidden.                      |
+| `children`      | `ReactNode`            | No       | –            | Content to show instead of the label, such as an icon with text. Keep it free of pressables: the button handles the press. |
+| `style`         | `StyleProp<ViewStyle>` | No       | –            | Styles for the button.                                                                                                     |
+| `textStyle`     | `StyleProp<TextStyle>` | No       | –            | Styles for the label.                                                                                                      |
+| `tvFocusTarget` | `TVFocusTarget`        | No       | its own name | On TV, the name [`useTVFocus().focus()`](../../../tv#moving-the-focus) sends the remote here by.                           |
+| `testID`        | `string`               | No       | `video-skip` | Identifies the button in end-to-end tests. See [Testing](/docs/testing).                                                   |
+
+## Theming
+
+The button uses the theme's `badgeBackground` for its fill, `textSecondary` for its outline and `textMain` and `fontSizes.md` for its label. On TV the focused button is highlighted with `tvFocus`. See [Theme Types](../../types/theme).

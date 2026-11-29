@@ -60,6 +60,8 @@ export interface Theme {
     sliderTrackInactive: string;
     sliderTrackCache: string;
     sliderThumb: string;
+    /** Parts of the video marked on the progress bar, such as its intro (`ProgressBar`'s `segments`). */
+    sliderSegment?: string;
     menuBackground: string;
     menuBorder: string;
     menuText: string;

@@ -75,7 +75,7 @@ The player id prefix (`video-player-<id>`) used by web fullscreen is in `playerI
 - **Track handling:** `useCaptionTracks` (`src/captions/`), called by `VideoSurface`, strips `source.textTracks` from what `react-native-video` gets and keeps native subtitles disabled. Subtitle files are listed with track indexes from 1000, and HLS renditions from 2000. A file is fetched with its own `headers` (`CaptionFile`), never the stream's; renditions get the stream's. It maps the selected track to the controller. The controller waits for the player's first report of a new source before showing cues.
 - **Opting out:** `config.captionRenderer: 'native'` restores the native renderer.
 
-**TV.** `src/tv/` adds D-pad support: `TVPlayerFocus` puts a focusable surface under the layout and handles the remote, and `TVFocus` tracks which control should hold focus. Use `PlatformUtils.isTV()` (`src/utils/platform.ts`) for TV checks.
+**TV.** `src/tv/` adds D-pad support: `TVPlayerFocus` puts a focusable surface under the layout, handles the remote and gives the player its starting focus on mount, and `TVFocus` tracks which control should hold focus (its target, read as `hasTVPreferredFocus`), which kind of view holds it (`surface`, `progress`, `button`, or `overlay` for a button over the hidden controls such as `SkipButton`), and the remote's scrub for a custom `Slider`'s `scrubbing`/`scrubTime`. Apps name their own targets with `tvFocusTarget` and move the focus with the public `useTVFocus()`. Use `PlatformUtils.isTV()` (`src/utils/platform.ts`) for TV checks.
 
 **Native and web.** `NativeVideoToolkit` is a TurboModule (`ios/`, `android/`) with a `.web.ts` counterpart. Screen orientation goes through `react-native-orientation-director`, via `src/fullscreen/`; the public `useOrientation` and `utils/orientation` helpers are deprecated. Web fullscreen fullscreens the closest element whose id starts with `video-player` around the player's own `<video>`.
 
@@ -95,6 +95,7 @@ The player id prefix (`video-player-<id>`) used by web fullscreen is in `playerI
 - react-native-video quirks: subtitles off must be `SelectedTrackType.DISABLED` (index -1 crashes iOS). Android's `onPlaybackRateChange` reports 1 or 0, not the speed, so the toolkit owns the rate. With `repeat`, `onEnd` fires on every loop. Android leaves `buffering` set after an error.
 - Tracks carry across sources by language, never by index.
 - Don't change app-wide state, such as orientation, on unmount. Apps own the screen lifecycle.
+- react-native-tvos moves the focus only as `hasTVPreferredFocus` turns `true`, so `TVFocus.setTarget` with the target it already has clears it for a frame first. Without that, asking again for the same target (a menu closed twice, `focus('play')` after the viewer moved) did nothing. Set a target after mounting (in an effect), so it turns on for attached views.
 
 ## Apps that use the toolkit
 
@@ -104,6 +105,7 @@ The player id prefix (`video-player-<id>`) used by web fullscreen is in `playerI
 - **Props:** the `components` prop (its own `Slider` everywhere, and its own `Sheet` on phones), the layout slots (`beforeTitle`, `beforeMuteButton`, `beforeProgressBar`, `beforeMenuItems`, `beforeCaptionTracks`), `pinCaptionTrack`, `gestureProps` and `config.onCaptionError`.
 - **Subtitles:** `CaptionsPreview` (its subtitle style screen), `useSettings()`'s `textTracks` and `setTextTrack` (it finds its added files by `uri` and `source: 'file'`), and `headers` on its `source.textTracks` entries (`CaptionFile`): its providers' subtitle hosts reject requests without the stream's `Referer`.
 - **Test IDs:** its Argent e2e tests select the toolkit's own (`video-settings-button`, `video-settings-rate-1`, `video-title`, …).
+- **Added for its player redesign (unreleased):** `VideoPlayer.SkipButton` (`label`, `onPress`, `visible`, `tvFocusTarget`, `video-skip`), `useTVFocus()` (`focus`, `hasFocus`) with `tvFocusTarget` on `BaseButton`/`BaseIconButton` and the `TVFocusTarget` type, `segments` on `ProgressBar` and `DefaultLayout`'s `progressBarProps` (`ProgressBarSegment`, theme color `sliderSegment`), and `SliderProps`' `segments`, `scrubbing`, `scrubTime` and `colors.segment`.
 
 To try an unreleased change in uwumi:
 
@@ -129,6 +131,27 @@ Native changes also need a uwumi rebuild, and uwumi's next `yarn install` puts t
 - Drive the player through the mocked view's props (`onLoad`, `onProgress`...).
 
 Tests check behaviour through public API, and each one should fail on a real regression.
+
+## Testing on devices
+
+- **Argent does all device work, unasked:** running, driving, checking and profiling the example app (`videotoolkit.example`) on the Android and Android TV emulators and the iOS simulator. Before the first argent step of a kind in a session, load its skill yourself:
+
+  | Task | Skill |
+  |---|---|
+  | Start, reload or debug the app; Metro; build failures | `argent-react-native-app-workflow` |
+  | Boot or connect a device | `argent-android-emulator-setup`, `argent-ios-simulator-setup` |
+  | Tap, type, scroll or screenshot on a phone or simulator | `argent-device-interact` |
+  | Android TV (`yarn example android:tv`; D-pad only, never taps) | `argent-tv-interact` |
+  | Check a change on screen | `argent-test-ui-flow` |
+  | Before/after visual check | `argent-screenshot-diff` |
+  | Record a replayable flow or e2e test | `argent-create-e2e` |
+  | JS logs, evaluate JS, component tree, network requests | `argent-metro-debugger` |
+  | Perf | `argent-react-native-optimization` first (it measures with `argent-react-native-profiler`) |
+  | Native CPU, hangs, memory, iOS launch time | `argent-native-profiler` |
+  | Screen video | `argent-screen-recording` |
+
+  - When the `mcp__argent__*` tools aren't loaded, call the same tools through the CLI: `argent run <tool> --udid <id> --x 0.5 --y 0.5` or `--args '<json>'`. `argent tools describe <tool>` lists a tool's flags. The skills' steps apply unchanged.
+  - Use argent rather than raw `adb input`, `simctl` or osascript for taps and gestures. adb stays for what argent has no tool for: logcat, `reverse`, installs, deep links.
 
 ## Docs and JSDoc style
 

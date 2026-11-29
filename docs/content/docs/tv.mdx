@@ -32,7 +32,89 @@ import { VideoProvider } from 'react-native-video-toolkit';
 <VideoProvider theme={{ colors: { tvFocus: 'rgba(90, 158, 230, 0.4)' } }}>{/* ... */}</VideoProvider>;
 ```
 
-While the controls are hidden the player itself holds the focus, so the remote drives it rather than moving to something else on the screen. Hidden controls can't be focused. If your app mounts a new player for the next episode, the new player takes over the focus from the old one.
+The player takes the focus as it mounts: the play button gets it (once it appears, as `DefaultLayout` hides it while buffering), or the player itself if the controls hide first. A player you mount for the next episode takes it the same way.
+
+While the controls are hidden the player itself holds the focus, so the remote drives it rather than moving to something else on the screen. Hidden controls can't be focused.
+
+## Moving the focus
+
+Give a button of yours a `tvFocusTarget` name, and send the remote to it with `useTVFocus()`. Both [`BaseButton`](./api-reference/components/common/base-button) and [`BaseIconButton`](./api-reference/components/common/base-icon-button) take one:
+
+```tsx
+import { useState } from 'react';
+import { Text } from 'react-native';
+import { BaseButton, useTVFocus } from 'react-native-video-toolkit';
+
+// In a DefaultLayout slot: the remote comes back to the button as your panel closes
+export const EpisodesButton = () => {
+  const [open, setOpen] = useState(false);
+  const { focus } = useTVFocus();
+  return (
+    <>
+      <BaseButton tvFocusTarget="episodes" onTap={() => setOpen(true)}>
+        <Text>Episodes</Text>
+      </BaseButton>
+      <EpisodesPanel
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          focus('episodes');
+        }}
+      />
+    </>
+  );
+};
+```
+
+`focus(target)` also takes the player's own targets:
+
+| Target       | Where the remote goes                             |
+| ------------ | ------------------------------------------------- |
+| `'play'`     | The play button.                                  |
+| `'progress'` | The progress bar.                                 |
+| `'settings'` | The settings button.                              |
+| `'upNext'`   | `UpNext`'s "Play now".                            |
+| `'surface'`  | The player itself, while the controls are hidden. |
+| any other    | Your button with that `tvFocusTarget`.            |
+
+A button that can't take the focus yet, such as one in hidden controls, takes it once it can: when the controls show, it gets the focus instead of the play button. Asking again for the target that already has it moves the focus back there, so `focus('play')` works after the viewer moved elsewhere.
+
+| Returns    | Type                              | Description                                                                                            |
+| ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `focus`    | `(target: TVFocusTarget) => void` | Sends the remote's focus to the view with that target.                                                 |
+| `hasFocus` | `() => boolean`                   | Whether the remote's focus is on the player: its surface, a control, or one of your buttons inside it. |
+
+Both functions are stable, and the hook doesn't re-render anything. Off a TV, or outside a `VideoPlayer`, they do nothing (`hasFocus()` returns `false`). Use `hasFocus()` before moving the focus on your own, so you don't pull it out of a panel of your app.
+
+## Skip button
+
+[`VideoPlayer.SkipButton`](./api-reference/components/controls/skip-button) is a "Skip intro" button made for the remote. As it appears it takes the focus, with the controls shown or hidden, so one press of select skips, and select doesn't bring the controls up. The D-pad keys do, and the focus stays on the button. When it hides with the focus, the focus goes back to the play button, or to the player while the controls are hidden.
+
+It takes the focus only while the player has it (one showing as the player mounts gets the player's starting focus), and never from the progress bar, where the viewer may be scrubbing. Place it outside the controls, in a `VideoPlayer.Overlay`, so it shows while they're hidden:
+
+```tsx
+import { DefaultLayout, VideoPlayer, useProgress } from 'react-native-video-toolkit';
+
+const SkipIntro = ({ intro }: { intro: { start: number; end: number } }) => {
+  const { currentTime, seek } = useProgress();
+  return (
+    <VideoPlayer.SkipButton
+      label="Skip intro"
+      visible={currentTime >= intro.start && currentTime < intro.end}
+      onPress={() => seek(intro.end)}
+    />
+  );
+};
+
+<VideoPlayer source={{ uri: episode.url }}>
+  <DefaultLayout progressBarProps={{ segments: [{ ...episode.intro, kind: 'intro' }] }} />
+  <VideoPlayer.Overlay style={{ alignItems: 'flex-end', justifyContent: 'flex-end', padding: 24, paddingBottom: 96 }}>
+    <SkipIntro intro={episode.intro} />
+  </VideoPlayer.Overlay>
+</VideoPlayer>;
+```
+
+Inside the controls (in a `DefaultLayout` slot) it fades with them, and the remote can't reach it while they're hidden.
 
 ## Settings menu
 
@@ -46,8 +128,54 @@ When [`UpNext`](./api-reference/components/controls/up-next) appears while the p
 
 ## Custom components
 
-- **`Slider`:** the player handles left and right itself and seeks; your slider only shows the position. A native slider (such as `@react-native-community/slider`) doesn't take the focus or the keys.
+- **`Slider`:** the player handles left and right itself and seeks; your slider only shows the position. A native slider (such as `@react-native-community/slider`) doesn't take the focus or the keys. While the remote moves the position, your slider gets `scrubbing: true` and the time in `scrubTime`, so it can show a seek preview there (see [below](#seek-preview)).
 - **`PressFeedback`:** not used on TV. Buttons show the focus highlight instead, as a press ripple means nothing with a remote.
+
+## Seek preview
+
+A press of left or right on the progress bar seeks 10 s at once; a held key moves the position and seeks on release. Either way, a custom [`Slider`](./custom-components#slider) gets `scrubbing: true` and `scrubTime` (the time the remote moved to) while it happens and for a second after the last step, so it can show a thumbnail of that frame. While a key is held, `value` shows the same time, before the player seeks there.
+
+```tsx
+import { useState } from 'react';
+import { View } from 'react-native';
+import Slider from '@react-native-community/slider';
+import type { SliderProps } from 'react-native-video-toolkit';
+import { SeekThumbnail } from './SeekThumbnail'; // your picture of the frame at a time
+
+export function PreviewSlider({
+  value,
+  minimumValue,
+  maximumValue,
+  onValueChange,
+  onSlidingComplete,
+  scrubbing,
+  scrubTime,
+}: SliderProps) {
+  // Where a finger drags the thumb, on touch screens
+  const [dragTime, setDragTime] = useState<number | null>(null);
+  const previewTime = dragTime ?? (scrubbing ? scrubTime : undefined);
+  return (
+    <View>
+      {previewTime !== undefined && <SeekThumbnail time={previewTime} />}
+      <Slider
+        value={value}
+        minimumValue={minimumValue}
+        maximumValue={Math.max(maximumValue, minimumValue + 1)}
+        onValueChange={(time) => {
+          setDragTime(time);
+          onValueChange(time);
+        }}
+        onSlidingComplete={(time) => {
+          setDragTime(null);
+          onSlidingComplete?.(time);
+        }}
+      />
+    </View>
+  );
+}
+```
+
+The default slider doesn't show a preview.
 
 ## Layout
 

@@ -35,6 +35,7 @@ export const defaultTheme: ResolvedTheme = {
     sliderTrackInactive: '#2A2A2A',
     sliderTrackCache: hexToRgba('#FAFAFA', 0.7),
     sliderThumb: '#5A9EE6',
+    sliderSegment: '#F2C94C',
     menuBackground: '#121212',
     menuBorder: '#3A3A3A',
     menuText: '#FAFAFA',

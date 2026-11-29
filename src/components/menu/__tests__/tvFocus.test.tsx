@@ -56,6 +56,26 @@ describe('the settings menu on TV', () => {
     expect(prefersFocus('video-settings-button')).toBe(true);
   });
 
+  it('sends the remote back to the settings button again on a second close', async () => {
+    jest.useFakeTimers();
+    try {
+      await setUp();
+      for (const round of [1, 2]) {
+        await openFromSettingsButton();
+        // The remote moves into the menu
+        await act(() => fireEvent(element('video-settings-button'), 'blur'));
+        await act(() => fireEvent.press(element('video-settings-close')));
+        // The button already had the preference from the first close, so it's off for a frame, as
+        // `hasTVPreferredFocus` moves the focus only as it turns on
+        if (round === 2) expect(prefersFocus('video-settings-button')).toBe(false);
+        await act(() => jest.advanceTimersByTime(16));
+        expect(prefersFocus('video-settings-button')).toBe(true);
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('sends the remote to the player when the controls hid meanwhile, and keeps its buttons focusable', async () => {
     await setUp();
     await openFromSettingsButton();

@@ -12,8 +12,9 @@ export interface BaseButtonProps extends Omit<PressFeedbackProps, 'children' | '
   children: ReactNode;
   onTap: () => void;
   /**
-   * Where the TV remote lands for this button, when the player sends it there.
-   * @internal
+   * On TV, the name the remote's focus can be sent to this button by, with `useTVFocus().focus()`.
+   * The player's own controls use `'play'`, `'progress'`, `'settings'` and `'upNext'`, so give
+   * yours a name of your own.
    */
   tvFocusTarget?: TVFocusTarget;
 }
@@ -53,10 +54,21 @@ const TouchBaseButton = ({ children, onTap, tvFocusTarget: _tvFocusTarget, ...pr
  * The remote, on TV: a gesture tap never fires there, and a remote needs a button it can focus and
  * see focused. Select presses it. The press feedback is left out, as it's a touchable of its own that
  * would take the focus.
+ * @internal
  */
-const TVBaseButton = ({ children, onTap, tvFocusTarget, style, ...props }: BaseButtonProps) => {
+export const TVBaseButton = ({
+  children,
+  onTap,
+  tvFocusTarget,
+  tvHolder = 'button',
+  style,
+  ...props
+}: BaseButtonProps & {
+  /** `'overlay'` for a button outside the controls that the remote can reach while they're hidden. */
+  tvHolder?: 'button' | 'overlay';
+}) => {
   const tvFocusColor = useVideoSelector((state) => state.theme.colors.tvFocus);
-  const tv = useTVFocusable('button', tvFocusTarget);
+  const tv = useTVFocusable(tvHolder, tvFocusTarget);
 
   return (
     <Pressable

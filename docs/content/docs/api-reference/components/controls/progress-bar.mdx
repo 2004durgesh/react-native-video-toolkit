@@ -32,6 +32,7 @@ import { ProgressBarUsageExample } from '@/components/examples/controls/progress
 | `onSeekStart` | `() => void`             | No       | –                    | Callback fired when the user starts seeking.                          |
 | `onSeekEnd`   | `(time: number) => void` | No       | –                    | Callback fired when the user finishes seeking.                        |
 | `onSeek`      | `(time: number) => void` | No       | –                    | Callback fired when the seek position changes.                        |
+| `segments`    | `ProgressBarSegment[]`   | No       | –                    | Parts of the video to mark on the bar, such as its intro and outro.   |
 | `testID`      | `string`                 | No       | `video-progress-bar` | Identifies the bar in end-to-end tests. See [Testing](/docs/testing). |
 
 ---
@@ -61,6 +62,23 @@ import { ProgressBar } from 'react-native-video-toolkit';
 
 <ProgressBar style={{ marginHorizontal: 20 }} />;
 ```
+
+### Intro and outro marks
+
+`segments` marks parts of the video on the bar, in seconds, in the theme's `sliderSegment` color. The default slider draws them once the duration is known, under the played part; a custom [`Slider`](../../../custom-components#slider) gets them as its `segments`, with each one's `kind`, to draw its own way.
+
+```tsx
+import { ProgressBar, type ProgressBarSegment } from 'react-native-video-toolkit';
+
+const segments: ProgressBarSegment[] = [
+  { start: 90, end: 180, kind: 'intro' },
+  { start: 1320, end: 1410, kind: 'outro' },
+];
+
+<ProgressBar segments={segments} />;
+```
+
+With `DefaultLayout`, pass them through `progressBarProps`: `<DefaultLayout progressBarProps={{ segments }} />`. Keep the array stable (`useMemo`, or a module constant), so the marks don't redraw on every render.
 
 ### Integration Example
 

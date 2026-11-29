@@ -11,3 +11,4 @@ export * from './themes';
 export * from './types';
 export * from './utils';
 export * from './captions';
+export * from './tv';

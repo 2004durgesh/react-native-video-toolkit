@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
-import { useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import { useMemo, type ComponentProps } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { useDerivedValue, type SharedValue } from 'react-native-reanimated';
 import { Slider } from 'react-native-awesome-slider';
-import type { SliderProps } from '../../types';
+import type { ProgressBarSegment, SliderProps } from '../../types';
 import { webDependencies } from '../../utils/platform';
 
 /**
@@ -15,6 +16,45 @@ export interface SliderViewProps extends Omit<SliderProps, 'variant' | 'value' |
 }
 
 const renderNoBubble = () => null;
+
+type RenderContainer = NonNullable<ComponentProps<typeof Slider>['renderContainer']>;
+
+/**
+ * The track as awesome-slider draws it, with the segments between the buffered and the played parts.
+ * They sit in a box inset by half the thumb, as the played part ends at the thumb's centre.
+ */
+const segmentedTrack = (
+  segments: ProgressBarSegment[] | undefined,
+  minimumValue: number,
+  maximumValue: number,
+  thumbWidth: number,
+  color: string | undefined
+): RenderContainer | undefined => {
+  const range = maximumValue - minimumValue;
+  if (!segments?.length || range <= 0) return undefined;
+  const percent = (time: number) =>
+    ((Math.min(Math.max(time, minimumValue), maximumValue) - minimumValue) / range) * 100;
+  const marks = segments
+    .map(({ start, end }) => ({ left: percent(start), width: percent(end) - percent(start) }))
+    .filter(({ width }) => width > 0);
+  if (marks.length === 0) return undefined;
+  const inset = { left: thumbWidth / 2, right: thumbWidth / 2 };
+  return ({ style, seekStyle, cacheXStyle, heartbeatStyle }) => (
+    <Animated.View style={style}>
+      <Animated.View style={cacheXStyle} />
+      <Animated.View style={heartbeatStyle} />
+      <View style={[styles.segments, inset]}>
+        {marks.map(({ left, width }, index) => (
+          <View
+            key={index}
+            style={[styles.segment, { left: `${left}%`, width: `${width}%`, backgroundColor: color }]}
+          />
+        ))}
+      </View>
+      <Animated.View style={seekStyle} />
+    </Animated.View>
+  );
+};
 
 /**
  * The default slider's view, driven by shared values. `ProgressBar` passes the progress store's
@@ -33,6 +73,7 @@ export const SliderView = ({
   thumbWidth,
   width,
   colors,
+  segments,
 }: SliderViewProps): React.ReactElement => {
   const min = useDerivedValue(() => minimumValue, webDependencies([minimumValue]));
   const max = useDerivedValue(() => maximumValue, webDependencies([maximumValue]));
@@ -49,6 +90,10 @@ export const SliderView = ({
   // A given width goes on the slider's own view, which awesome-slider measures to map touches; the
   // track fills it. On the track, the touch area stayed wider than the track.
   const sliderStyle = useMemo(() => (width !== undefined ? { width } : undefined), [width]);
+  const renderContainer = useMemo(
+    () => segmentedTrack(segments, minimumValue, maximumValue, thumbWidth, colors.segment),
+    [segments, minimumValue, maximumValue, thumbWidth, colors.segment]
+  );
 
   return (
     <Slider
@@ -64,6 +109,7 @@ export const SliderView = ({
       thumbWidth={thumbWidth}
       containerStyle={containerStyle}
       style={sliderStyle}
+      renderContainer={renderContainer}
     />
   );
 };
@@ -86,3 +132,17 @@ export const DefaultSlider = ({
 
   return <SliderView {...rest} progress={progress} cache={bufferedValue !== undefined ? cache : undefined} />;
 };
+
+const styles = StyleSheet.create({
+  segments: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    pointerEvents: 'none',
+  },
+  segment: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+  },
+});

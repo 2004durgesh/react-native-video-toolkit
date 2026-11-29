@@ -7,7 +7,9 @@ import { VideoProvider, useVideo } from '../../providers';
 import { VideoPlayer } from '../VideoPlayer';
 import { DefaultLayout } from '../../layouts/DefaultLayout';
 import { ProgressBar } from '../controls/ProgressBar';
-import type { SliderProps, VideoPlayerConfig } from '../../types';
+import { useTVFocus } from '../../tv/TVFocus';
+import { defaultTheme } from '../../themes/defaultTheme';
+import type { ProgressBarSegment, SliderProps, VideoPlayerConfig } from '../../types';
 
 const Inspector = ({ handle }: { handle: Ref<ReturnType<typeof useVideo>> }) => {
   const video = useVideo();
@@ -146,5 +148,108 @@ describe('ProgressBar with a custom Slider', () => {
     expect(values).toHaveLength(rendersWhenHidden);
     await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: true }));
     expect(values.at(-1)).toBe(7);
+  });
+});
+
+describe('SkipButton', () => {
+  it('is a plain button off TV, faded out of reach while hidden', async () => {
+    const onPress = jest.fn();
+    const skip = (visible: boolean) => (
+      <VideoPlayer.Overlay>
+        <VideoPlayer.SkipButton label="Skip intro" visible={visible} onPress={onPress} />
+      </VideoPlayer.Overlay>
+    );
+    const { rerender } = await setUp(skip(true));
+    expect(screen.getByLabelText('Skip intro')).toBeTruthy();
+    expect(screen.getByText('Skip intro')).toBeTruthy();
+    await tap('video-skip');
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    await rerender(
+      <GestureHandlerRootView>
+        <VideoProvider config={{ autoPlay: false }}>
+          <VideoPlayer source={{ uri: 'https://example.com/movie.mp4' }}>{skip(false)}</VideoPlayer>
+        </VideoProvider>
+      </GestureHandlerRootView>
+    );
+    expect(screen.queryByTestId('video-skip')).toBeNull();
+    expect(screen.getByTestId('video-skip', { includeHiddenElements: true })).toBeTruthy();
+  });
+});
+
+describe('useTVFocus off TV', () => {
+  it('does nothing', async () => {
+    const tv = React.createRef<ReturnType<typeof useTVFocus>>();
+    const Reader = () => {
+      const value = useTVFocus();
+      useImperativeHandle(tv, () => value);
+      return null;
+    };
+    await setUp(<Reader />);
+    expect(() => tv.current!.focus('play')).not.toThrow();
+    expect(tv.current!.hasFocus()).toBe(false);
+  });
+});
+
+describe('ProgressBar segments', () => {
+  const segments: ProgressBarSegment[] = [
+    { start: 0, end: 15, kind: 'intro' },
+    { start: 50, end: 70, kind: 'outro' },
+  ];
+  const load = () =>
+    act(() =>
+      screen.getByTestId('native-video').props.onLoad?.({
+        duration: 60,
+        currentTime: 0,
+        naturalSize: { width: 1920, height: 1080, orientation: 'landscape' },
+        audioTracks: [],
+        videoTracks: [],
+        textTracks: [],
+      })
+    );
+
+  it('reach a custom Slider through DefaultLayout, with the theme colour and no remote scrub', async () => {
+    let props: SliderProps | undefined;
+    const Slider = (sliderProps: SliderProps) => {
+      if (sliderProps.variant === 'progress') props = sliderProps;
+      return null;
+    };
+    await render(
+      <GestureHandlerRootView>
+        <VideoProvider config={{ autoPlay: false }} components={{ Slider }}>
+          <VideoPlayer source={{ uri: 'https://example.com/movie.mp4' }}>
+            <DefaultLayout progressBarProps={{ segments }} />
+          </VideoPlayer>
+        </VideoProvider>
+      </GestureHandlerRootView>
+    );
+    expect(props!.segments).toEqual(segments);
+    expect(props!.colors.segment).toBe(defaultTheme.colors.sliderSegment);
+    expect(props!.scrubbing).toBe(false);
+  });
+
+  it('are marked on the default slider once the duration is known, within it', async () => {
+    const marks = () => {
+      const found: Array<{ left: unknown; width: unknown }> = [];
+      const walk = (node: unknown) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) return node.forEach(walk);
+        const { props, children } = node as { props?: { style?: unknown }; children?: unknown };
+        const style = StyleSheet.flatten(props?.style as never) as Record<string, unknown> | undefined;
+        if (style?.backgroundColor === defaultTheme.colors.sliderSegment) {
+          found.push({ left: style.left, width: style.width });
+        }
+        walk(children);
+      };
+      walk(screen.toJSON());
+      return found;
+    };
+    await setUp(<ProgressBar segments={segments} />);
+    expect(marks()).toEqual([]);
+    await load();
+    expect(marks()).toEqual([
+      { left: '0%', width: '25%' },
+      { left: `${(50 / 60) * 100}%`, width: `${100 - (50 / 60) * 100}%` },
+    ]);
   });
 });

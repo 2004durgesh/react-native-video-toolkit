@@ -5,7 +5,8 @@ import { useHeldProgress, useProgressStore } from '../../providers/ProgressStore
 import { useVideoSelector, useVideoComponents } from '../../providers';
 import { useControlsController } from '../../providers/ControlsController';
 import { DefaultSlider, SliderView } from '../defaults/DefaultSlider';
-import { TRAP_FOCUS_HORIZONTAL, useTVFocusable } from '../../tv/TVFocus';
+import { TRAP_FOCUS_HORIZONTAL, useTVFocusable, useTVScrub } from '../../tv/TVFocus';
+import type { ProgressBarSegment } from '../../types';
 import { PlatformUtils } from '../../utils/platform';
 import { useTestID } from '../../utils/testIDs';
 
@@ -20,6 +21,11 @@ export interface ProgressBarProps {
   /** Callback fired when the seek position changes, with the time in whole seconds. */
   onSeek?: (time: number) => void;
   /**
+   * Parts of the video to mark on the bar, such as its intro and outro, in seconds. A custom
+   * `Slider` gets them as its `segments`.
+   */
+  segments?: ProgressBarSegment[];
+  /**
    * Identifies the bar in end-to-end tests.
    * @default `video-progress-bar`, with the player's `testID` in place of `video`
    */
@@ -29,7 +35,14 @@ export interface ProgressBarProps {
 /**
  * Everything the slider gets except the position, shared by both ways of rendering the bar.
  */
-const useProgressBarSlider = ({ height = 4, thumbWidth = 12, onSeekStart, onSeekEnd, onSeek }: ProgressBarProps) => {
+const useProgressBarSlider = ({
+  height = 4,
+  thumbWidth = 12,
+  onSeekStart,
+  onSeekEnd,
+  onSeek,
+  segments,
+}: ProgressBarProps) => {
   const duration = useVideoSelector((state) => state.duration);
   const { seek } = usePlayerCommands();
   const { show: showControls } = useControlsController();
@@ -54,11 +67,13 @@ const useProgressBarSlider = ({ height = 4, thumbWidth = 12, onSeekStart, onSeek
     },
     height,
     thumbWidth,
+    segments,
     colors: {
       active: theme.colors.sliderTrackActive,
       inactive: theme.colors.sliderTrackInactive,
       buffered: theme.colors.sliderTrackCache,
       thumb: theme.colors.sliderThumb,
+      segment: theme.colors.sliderSegment,
     },
   };
 };
@@ -85,16 +100,25 @@ const SharedValueProgressBar = (props: ProgressBarProps): React.ReactElement => 
 /**
  * A custom `Slider` takes the position as plain numbers, so this bar re-renders on every progress event while the
  * controls show. Hidden controls stay mounted (they fade), and the bar holds its position until they show again.
+ * On TV it also tells the slider where the remote is scrubbing to, for a seek preview.
  */
 const PropsProgressBar = (props: ProgressBarProps): React.ReactElement => {
   const slider = useProgressBarSlider(props);
   const controlsVisible = useVideoSelector((state) => state.controlsVisible);
   const { currentTime, playableDuration } = useHeldProgress(controlsVisible);
+  const scrubTime = useTVScrub();
   const { Slider } = useVideoComponents();
 
   return (
     <View style={[styles.container, props.style]} testID={props.testID}>
-      <Slider {...slider} variant="progress" value={currentTime} bufferedValue={playableDuration} />
+      <Slider
+        {...slider}
+        variant="progress"
+        value={currentTime}
+        bufferedValue={playableDuration}
+        scrubbing={scrubTime !== null}
+        scrubTime={scrubTime ?? undefined}
+      />
     </View>
   );
 };
@@ -118,8 +142,8 @@ const TVProgressFocus = ({ children }: { children: ReactNode }): React.ReactElem
 };
 
 /**
- * A seek bar for the video's position, with the buffered part shown behind it. Dragging it seeks as
- * it goes and shows the controls.
+ * A seek bar for the video's position, with the buffered part shown behind it and `segments` marked
+ * on it. Dragging it seeks as it goes and shows the controls.
  *
  * @param {ProgressBarProps} props - The props for the component.
  * @returns {React.ReactElement} - The progress bar component.

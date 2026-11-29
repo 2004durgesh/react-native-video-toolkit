@@ -42,6 +42,7 @@ await expect(element(by.id('video-settings-rate-value'))).toHaveText('1.5x');
 | `video-loading`                   | The buffering spinner. Wait for it to disappear before checking playback.                                                                                |
 | `video-captions`                  | The subtitles layer. The cues showing are in `video-captions-cues`; each is `video-captions-cue-0`, `-cue-1`…, and its text `video-captions-cue-0-text`. |
 | `video-tv-surface`                | On TV, what holds the remote's focus while the controls are hidden.                                                                                      |
+| `video-skip`                      | `VideoPlayer.SkipButton`. It stays on the screen, hidden, while its `visible` is `false`.                                                                |
 
 Controls that have faded out stay on the screen but are hidden from accessibility, so screen readers, and test tools that read the accessibility tree, don't see them. Tap the video to show the controls before checking or tapping one.
 

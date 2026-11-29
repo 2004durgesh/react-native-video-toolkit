@@ -37,6 +37,18 @@ export interface SheetProps {
 }
 
 /**
+ * A part of the video marked on the progress bar, such as its intro or outro.
+ */
+export interface ProgressBarSegment {
+  /** Where it starts, in seconds. */
+  start: number;
+  /** Where it ends, in seconds. */
+  end: number;
+  /** What it is. A custom `Slider` can draw each kind its own way; the default draws them alike. */
+  kind?: 'intro' | 'outro' | (string & {});
+}
+
+/**
  * Props the toolkit passes to the `Slider` component, used by `ProgressBar` and `VolumeControl`.
  *
  * Values are plain numbers. While the user drags, call `onValueChange`; the toolkit seeks or changes
@@ -88,6 +100,21 @@ export interface SliderProps {
    */
   width?: number;
   /**
+   * Parts of the video to mark on the track, from `ProgressBar`'s `segments`. `progress` only.
+   */
+  segments?: ProgressBarSegment[];
+  /**
+   * `true` while the TV remote moves the position (left or right held or pressed on the progress
+   * bar, and a moment after), so the slider can show a seek preview at `scrubTime`. Your own drags
+   * don't set it. `progress` only.
+   */
+  scrubbing?: boolean;
+  /**
+   * Where the TV remote is moving the position while `scrubbing`, in seconds. While left or right is
+   * held, the player seeks there on release, and `value` already shows it.
+   */
+  scrubTime?: number;
+  /**
    * Colors from the player theme.
    */
   colors: {
@@ -97,6 +124,8 @@ export interface SliderProps {
     inactive: string;
     /** The buffered part of the track (`progress` only). */
     buffered?: string;
+    /** The marked `segments` (`progress` only). */
+    segment?: string;
     /** The thumb. */
     thumb: string;
   };

@@ -12,7 +12,14 @@ import { useState, useSyncExternalStore, type FC, type ReactNode } from 'react';
 import { Fade } from '../components/common/fade';
 import { DevProfiler } from '../utils/DevProfiler';
 import { useVideoSelector } from '../providers';
-import { Subtitle, Title, VideoPlayer, type TitleProps, type SubtitleProps } from '../components';
+import {
+  Subtitle,
+  Title,
+  VideoPlayer,
+  type ProgressBarProps,
+  type TitleProps,
+  type SubtitleProps,
+} from '../components';
 import { SettingsMenu, type SettingsMenuSlots } from '../components/menu/SettingsMenu';
 import { PlatformUtils } from '../utils/platform';
 import { TRAP_FOCUS_HORIZONTAL } from '../tv/TVFocus';
@@ -24,6 +31,8 @@ export interface DefaultLayoutProps {
   titleProps?: Omit<TitleProps, 'text'>;
   subtitle?: string;
   subtitleProps?: Omit<SubtitleProps, 'text'>;
+  /** Props for the progress bar, such as `segments` to mark the intro and outro on it. */
+  progressBarProps?: ProgressBarProps;
   pinCaptionTrack?: (track: TextTrack) => boolean;
   slots?: {
     beforeTitle?: React.ReactElement;
@@ -147,6 +156,7 @@ export const DefaultLayout: FC<DefaultLayoutProps> = ({
   titleProps,
   subtitle,
   subtitleProps,
+  progressBarProps,
   pinCaptionTrack,
   slots,
 }: DefaultLayoutProps): React.ReactElement => {
@@ -250,7 +260,7 @@ export const DefaultLayout: FC<DefaultLayoutProps> = ({
                 <View style={[layoutStyles.column]}>
                   {slots?.beforeProgressBar && slots.beforeProgressBar}
                   <DevProfiler id="ProgressBar">
-                    <VideoPlayer.ProgressBar />
+                    <VideoPlayer.ProgressBar {...progressBarProps} />
                   </DevProfiler>
                   {slots?.afterProgressBar && slots.afterProgressBar}
                 </View>

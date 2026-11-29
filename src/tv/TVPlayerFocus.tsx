@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { useVideoSelector } from '../providers';
 import { useVideoStore } from '../providers/VideoProvider';
@@ -15,24 +15,22 @@ const SEEK_STEP = 10;
 /** While left or right is held, the position moves a step this often, in milliseconds. */
 const SCRUB_TICK = 250;
 
+/** How long the slider still shows a scrub after the remote's last step, in milliseconds. */
+const SCRUB_LINGER = 1000;
+
 /** The step while held: faster the longer the hold, as TV video apps do. */
 const scrubStep = (heldFor: number) => (heldFor < 2000 ? 10 : heldFor < 5000 ? 30 : 60);
-
-/**
- * When a player that had the focus unmounted. Apps often mount a new player for the next episode,
- * and Android then moves the focus to the first thing on the screen; the new player takes it back.
- */
-let focusHandedOffAt = 0;
 
 /** Keys that bring up the controls from the hidden player, with the play button focused. */
 const SHOW_CONTROLS_KEYS = new Set(['select', 'up', 'down']);
 
 /**
- * Drives the player from a TV remote, the way TV video apps do. While the controls are hidden, a
- * surface over the video holds focus: left and right seek and bring up the progress bar, and select,
- * up and down bring up the controls on the play button. With the controls up, the D-pad moves
- * between them, any key keeps them up, and Back hides them. Holding left or right scrubs, faster the
- * longer it's held, and seeks once on release. The media keys work wherever focus is.
+ * Drives the player from a TV remote, the way TV video apps do. The player takes the focus as it
+ * mounts. While the controls are hidden, a surface over the video holds focus: left and right seek
+ * and bring up the progress bar, and select, up and down bring up the controls on the play button.
+ * With the controls up, the D-pad moves between them, any key keeps them up, and Back hides them.
+ * Holding left or right scrubs, faster the longer it's held, and seeks once on release. The media
+ * keys work wherever focus is.
  * Rendered by `VideoPlayer` on TV only, around the layout.
  * @internal
  */
@@ -48,7 +46,30 @@ export const TVPlayerFocus = ({ children }: { children: ReactNode }): React.Reac
   const surfacePreferred = target === 'surface' && !controlsVisible;
   const surfaceTestID = useTestID('tv-surface');
 
+  // The player starts with the focus, as TV video apps do: on the play button while the controls
+  // show. After mounting, so `hasTVPreferredFocus` turns on for attached views, and before its parts'
+  // effects, so a SkipButton showing from the start can take it over. An app that mounts a new player
+  // for the next episode gets it back from the first thing on screen.
+  useLayoutEffect(() => {
+    focus.setTarget(store.getState().controlsVisible ? 'play' : 'surface');
+  }, [store, focus]);
+
   useEffect(() => {
+    // The slider shows where the remote moves the position while it does, and a moment after
+    let lingering: ReturnType<typeof setTimeout> | null = null;
+    const showScrub = (time: number) => {
+      focus.setScrub(time);
+      if (lingering) clearTimeout(lingering);
+      lingering = setTimeout(() => {
+        lingering = null;
+        focus.setScrub(null);
+      }, SCRUB_LINGER);
+    };
+    const seekBy = (seconds: number) => {
+      const time = commands.clampTime(progressStore.getSnapshot().currentTime + seconds);
+      if (commands.seek(time)) showScrub(time);
+    };
+
     // Holding left or right: the thumb and the time move on a timer, and the player seeks once on
     // release, rather than a seek on every step at a stream that would buffer each one
     let scrub: { startedAt: number; time: number; timer: ReturnType<typeof setInterval> } | null = null;
@@ -58,7 +79,7 @@ export const TVPlayerFocus = ({ children }: { children: ReactNode }): React.Reac
       const { time } = scrub;
       scrub = null;
       progressStore.setPreview(null);
-      if (commit) commands.seek(time);
+      if (commit && commands.seek(time)) showScrub(time);
     };
     const startScrub = (direction: 1 | -1) => {
       endScrub(true);
@@ -69,6 +90,7 @@ export const TVPlayerFocus = ({ children }: { children: ReactNode }): React.Reac
         if (focus.getHolder() === null) return endScrub(true);
         scrub.time = commands.clampTime(scrub.time + direction * scrubStep(Date.now() - startedAt));
         progressStore.setPreview(scrub.time);
+        showScrub(scrub.time);
         controls.show();
       };
       scrub = { startedAt, time: progressStore.getSnapshot().currentTime, timer: setInterval(step, SCRUB_TICK) };
@@ -100,37 +122,45 @@ export const TVPlayerFocus = ({ children }: { children: ReactNode }): React.Reac
           return controls.show();
         case 'fastForward':
         case 'rewind':
-          commands.seekBy(eventType === 'fastForward' ? SEEK_STEP : -SEEK_STEP);
+          seekBy(eventType === 'fastForward' ? SEEK_STEP : -SEEK_STEP);
           return controls.show();
       }
       const holder = focus.getHolder();
       if (holder === null) return;
       const direction = eventType === 'left' ? -1 : eventType === 'right' ? 1 : 0;
       if (holder === 'surface') {
-        if (direction !== 0) commands.seekBy(direction * SEEK_STEP);
+        if (direction !== 0) seekBy(direction * SEEK_STEP);
         else if (!SHOW_CONTROLS_KEYS.has(eventType)) return;
         // Batched with showing the controls, so the target is focusable when it's focused
         focus.setTarget(direction !== 0 ? 'progress' : 'play');
       } else if (holder === 'progress') {
-        if (direction !== 0) commands.seekBy(direction * SEEK_STEP);
+        if (direction !== 0) seekBy(direction * SEEK_STEP);
         else if (eventType === 'select') commands.togglePlay();
+      } else if (holder === 'overlay' && eventType === 'select') {
+        // Pressing a button over the hidden controls (skipping an intro) doesn't bring them up
+        return;
       }
       // Any press keeps the controls up
       controls.show();
     });
 
     // The faded-out controls can't keep focus, so it would jump elsewhere on the screen: move it to
-    // the surface when they hide while the player has it. Read at the dispatch, before React renders.
+    // the surface when they hide while one of them has it, or while the player still waits for the
+    // focus it asked for. Read at the dispatch, before React renders.
     let visible = store.getState().controlsVisible;
     const unsubscribe = store.subscribe(() => {
       const next = store.getState().controlsVisible;
       if (next === visible) return;
       visible = next;
-      if (!next && focus.getHolder() !== null) focus.setTarget('surface');
+      const holder = focus.getHolder();
+      if (!next && (holder === 'button' || holder === 'progress' || focus.isWaiting())) {
+        focus.setTarget('surface');
+      }
       // And the surface stops taking focus when they show, so if something other than a key brought
-      // them up (the source ending, playback starting), focus moves to the play button with them
+      // them up (the source ending, playback starting), focus moves to the play button with them,
+      // unless a control was already asked for
       const pending = focus.getTarget();
-      if (next && focus.getHolder() === 'surface' && pending !== 'play' && pending !== 'progress') {
+      if (next && (holder === 'surface' || focus.isWaiting()) && (pending === null || pending === 'surface')) {
         focus.setTarget('play');
       }
     });
@@ -142,17 +172,13 @@ export const TVPlayerFocus = ({ children }: { children: ReactNode }): React.Reac
       return true;
     });
 
-    if (Date.now() - focusHandedOffAt < 1000) {
-      focusHandedOffAt = 0;
-      focus.setTarget(store.getState().controlsVisible ? 'play' : 'surface');
-    }
-
     return () => {
       endScrub(false);
+      if (lingering) clearTimeout(lingering);
+      focus.setScrub(null);
       stopRemote();
       unsubscribe();
       back.remove();
-      if (focus.hadFocusRecently()) focusHandedOffAt = Date.now();
     };
   }, [store, progressStore, controls, commands, focus]);
 

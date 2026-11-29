@@ -166,7 +166,7 @@ export function NativeSlider({
 }
 ```
 
-`bufferedValue` and `colors.buffered` are only set for `progress`; ignore them if your slider can't show a buffered track.
+`bufferedValue` and `colors.buffered` are only set for `progress`; ignore them if your slider can't show a buffered track. The same goes for `segments` and `colors.segment`, the parts of the video marked on the bar (`ProgressBar`'s [`segments`](./api-reference/components/controls/progress-bar#intro-and-outro-marks)), and for `scrubbing` and `scrubTime`, set while the TV remote moves the position so your slider can show a [seek preview](./tv#seek-preview).
 
 ### Replacing only one variant
 

@@ -10,6 +10,7 @@ import {
   SubtitleToggleButton,
   PictureInPictureButton,
   UpNext,
+  SkipButton,
 } from './controls';
 import type { GestureHandlerProps, CustomVideoTrack } from '../types';
 import { VideoSurface } from './core';
@@ -196,6 +197,7 @@ export const VideoPlayer = Object.assign(VideoPlayerComponent, {
   SubtitleToggleButton,
   PictureInPictureButton,
   UpNext,
+  SkipButton,
   Overlay: VideoOverlay,
   Captions,
 });

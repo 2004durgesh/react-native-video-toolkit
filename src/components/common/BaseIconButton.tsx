@@ -14,8 +14,9 @@ export interface BaseIconButtonProps {
   /** Identifies the button in end-to-end tests. */
   testID?: string;
   /**
-   * Where the TV remote lands for this button, when the player sends it there.
-   * @internal
+   * On TV, the name the remote's focus can be sent to this button by, with `useTVFocus().focus()`.
+   * The player's own controls use `'play'`, `'progress'`, `'settings'` and `'upNext'`, so give
+   * yours a name of your own.
    */
   tvFocusTarget?: TVFocusTarget;
   /** What a screen reader announces for the button. */
