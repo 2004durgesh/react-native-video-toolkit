@@ -1,3 +1,4 @@
+import { StyleSheet } from 'react-native';
 import React, { useImperativeHandle, type ReactNode, type Ref } from 'react';
 import { Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -191,6 +192,25 @@ describe('SkipButton on TV', () => {
     await act(() => fireEvent.press(element('video-skip')));
     expect(onSkip).toHaveBeenCalledTimes(1);
     expect(state().controlsVisible).toBe(false);
+  });
+
+  it('shows its focus with tvFocusedStyle in place of the default fill', async () => {
+    const ring = { borderColor: '#ffffff', borderWidth: 4 };
+    await render(
+      player(
+        <VideoPlayer.Overlay>
+          <VideoPlayer.SkipButton
+            label="Skip intro"
+            onPress={onSkip}
+            style={{ backgroundColor: '#ffffff' }}
+            tvFocusedStyle={ring}
+          />
+        </VideoPlayer.Overlay>
+      )
+    );
+    await focusOn('video-skip');
+    const style = StyleSheet.flatten(element('video-skip').props.style);
+    expect(style).toMatchObject({ ...ring, backgroundColor: '#ffffff' });
   });
 
   it('gives the remote back to the surface as it hides with the controls hidden', async () => {

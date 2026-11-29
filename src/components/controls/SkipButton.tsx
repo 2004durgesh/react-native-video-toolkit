@@ -43,6 +43,10 @@ export interface SkipButtonProps {
    */
   tvFocusTarget?: TVFocusTarget;
   /**
+   * On TV, the look while focused, in place of the default (see BaseButton's `tvFocusedStyle`).
+   */
+  tvFocusedStyle?: StyleProp<ViewStyle>;
+  /**
    * Identifies the button in end-to-end tests.
    * @default `video-skip`, with the player's `testID` in place of `video`
    */
@@ -103,6 +107,7 @@ const TVSkipButton = ({
   style,
   textStyle,
   tvFocusTarget,
+  tvFocusedStyle,
   testID,
 }: SkipButtonProps): React.ReactElement => {
   const buttonTestID = useTestID('skip', testID);
@@ -135,6 +140,7 @@ const TVSkipButton = ({
             onTap={onPress}
             tvFocusTarget={target}
             tvHolder="overlay"
+            tvFocusedStyle={tvFocusedStyle}
             testID={buttonTestID}
             accessibilityRole="button"
             accessibilityLabel={label}

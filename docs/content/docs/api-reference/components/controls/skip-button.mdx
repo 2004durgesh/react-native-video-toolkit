@@ -37,16 +37,17 @@ On phones and the web it's a plain button. On TV it takes the remote's focus as 
 
 ## Props
 
-| Prop            | Type                   | Required | Default      | Description                                                                                                                |
-| --------------- | ---------------------- | -------- | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `label`         | `string`               | Yes      | –            | The button's text, such as `"Skip intro"`. Screen readers announce it, also when `children` replace it.                    |
-| `onPress`       | `() => void`           | Yes      | –            | Called when the button is pressed. Seek past the part here.                                                                |
-| `visible`       | `boolean`              | No       | `true`       | Whether to show the button. It fades in and out, and takes no taps (and on TV no focus) while hidden.                      |
-| `children`      | `ReactNode`            | No       | –            | Content to show instead of the label, such as an icon with text. Keep it free of pressables: the button handles the press. |
-| `style`         | `StyleProp<ViewStyle>` | No       | –            | Styles for the button.                                                                                                     |
-| `textStyle`     | `StyleProp<TextStyle>` | No       | –            | Styles for the label.                                                                                                      |
-| `tvFocusTarget` | `TVFocusTarget`        | No       | its own name | On TV, the name [`useTVFocus().focus()`](../../../tv#moving-the-focus) sends the remote here by.                           |
-| `testID`        | `string`               | No       | `video-skip` | Identifies the button in end-to-end tests. See [Testing](/docs/testing).                                                   |
+| Prop             | Type                   | Required | Default                            | Description                                                                                                                |
+| ---------------- | ---------------------- | -------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `label`          | `string`               | Yes      | –                                  | The button's text, such as `"Skip intro"`. Screen readers announce it, also when `children` replace it.                    |
+| `onPress`        | `() => void`           | Yes      | –                                  | Called when the button is pressed. Seek past the part here.                                                                |
+| `visible`        | `boolean`              | No       | `true`                             | Whether to show the button. It fades in and out, and takes no taps (and on TV no focus) while hidden.                      |
+| `children`       | `ReactNode`            | No       | –                                  | Content to show instead of the label, such as an icon with text. Keep it free of pressables: the button handles the press. |
+| `style`          | `StyleProp<ViewStyle>` | No       | –                                  | Styles for the button.                                                                                                     |
+| `textStyle`      | `StyleProp<TextStyle>` | No       | –                                  | Styles for the label.                                                                                                      |
+| `tvFocusTarget`  | `TVFocusTarget`        | No       | its own name                       | On TV, the name [`useTVFocus().focus()`](../../../tv#moving-the-focus) sends the remote here by.                           |
+| `tvFocusedStyle` | `StyleProp<ViewStyle>` | No       | the theme's `tvFocus` fill, scaled | On TV, the look while focused, in place of the default; for a button whose own fill should stay.                           |
+| `testID`         | `string`               | No       | `video-skip`                       | Identifies the button in end-to-end tests. See [Testing](/docs/testing).                                                   |
 
 ## Theming
 

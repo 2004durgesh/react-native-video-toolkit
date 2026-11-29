@@ -1,5 +1,5 @@
 import React, { useMemo, type ReactNode } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, useTapGesture, type TapGestureConfig } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { TAP_MAX_DISTANCE, TAP_MAX_DURATION } from '../../hooks/gestures/tap';
@@ -17,9 +17,20 @@ export interface BaseButtonProps extends Omit<PressFeedbackProps, 'children' | '
    * yours a name of your own.
    */
   tvFocusTarget?: TVFocusTarget;
+  /**
+   * On TV, the look while focused, in place of the default (the theme's `tvFocus` fill, scaled up).
+   * For a button whose own fill should stay, like a white skip button that shows its focus with a ring.
+   */
+  tvFocusedStyle?: StyleProp<ViewStyle>;
 }
 
-const TouchBaseButton = ({ children, onTap, tvFocusTarget: _tvFocusTarget, ...props }: BaseButtonProps) => {
+const TouchBaseButton = ({
+  children,
+  onTap,
+  tvFocusTarget: _tvFocusTarget,
+  tvFocusedStyle: _tvFocusedStyle,
+  ...props
+}: BaseButtonProps) => {
   const theme = useVideoSelector((state) => state.theme);
   const { PressFeedback } = useVideoComponents();
 
@@ -60,6 +71,7 @@ export const TVBaseButton = ({
   children,
   onTap,
   tvFocusTarget,
+  tvFocusedStyle,
   tvHolder = 'button',
   style,
   ...props
@@ -75,7 +87,11 @@ export const TVBaseButton = ({
       {...props}
       {...tv.props}
       onPress={onTap}
-      style={[styles.tvButton, style, tv.focused && [styles.tvFocused, { backgroundColor: tvFocusColor }]]}>
+      style={[
+        styles.tvButton,
+        style,
+        tv.focused && (tvFocusedStyle ?? [styles.tvFocused, { backgroundColor: tvFocusColor }]),
+      ]}>
       {children}
     </Pressable>
   );
