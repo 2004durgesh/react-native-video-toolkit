@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 (2026-11-30)
+
+* feat: tv focus api, skip button, seek bar segments and tv scrub state ([44b37c2](https://github.com/2004durgesh/react-native-video-toolkit/commit/44b37c2))
+* feat: tvfocusedstyle keeps a button's own fill and shows focus its own way on tv ([c839997](https://github.com/2004durgesh/react-native-video-toolkit/commit/c839997))
+* perf: a custom seek bar holds its position while the controls are hidden ([2d37dff](https://github.com/2004durgesh/react-native-video-toolkit/commit/2d37dff))
+
 ## 1.3.0 (2026-11-22)
 
 * feat: a preview of the subtitle style, drawn as the player draws it ([37b59ff](https://github.com/2004durgesh/react-native-video-toolkit/commit/37b59ff))
