@@ -6,6 +6,9 @@ import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
 import { VideoProvider } from '../../providers';
 import { VideoPlayer } from '../../components/VideoPlayer';
 import { useDoubleTapGesture, type UseDoubleTapGestureReturn } from '../gestures/useDoubleTapGesture';
+import { useLongPressGesture } from '../gestures/useLongPressGesture';
+import { usePanGesture } from '../gestures/usePanGesture';
+import { useVideoStore } from '../../providers/VideoProvider';
 import { lastPlayer } from '../../../jest/fakeVideo';
 
 let doubleTap: UseDoubleTapGestureReturn;
@@ -99,5 +102,77 @@ describe('useDoubleTapGesture', () => {
     await doubleTapAt(width * 0.9);
     expect(first).not.toHaveBeenCalled();
     expect(latest).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useLongPressGesture', () => {
+  let longPress: ReturnType<typeof useLongPressGesture>;
+  let store: ReturnType<typeof useVideoStore>;
+  const LongPress = ({ onStart, onEnd }: { onStart: () => void; onEnd: () => void }) => {
+    longPress = useLongPressGesture({ onLongPressStart: onStart, onLongPressEnd: onEnd });
+    store = useVideoStore();
+    return null;
+  };
+
+  it('plays at 2x while the press holds, then goes back to the rate picked before', async () => {
+    const onStart = jest.fn();
+    const onEnd = jest.fn();
+    await render(
+      <GestureHandlerRootView>
+        <VideoProvider config={{ autoPlay: false, enableDoubleTapGestures: false }}>
+          <VideoPlayer source={{ uri: 'https://example.com/movie.mp4' }}>
+            <LongPress onStart={onStart} onEnd={onEnd} />
+          </VideoPlayer>
+        </VideoProvider>
+      </GestureHandlerRootView>
+    );
+    await act(() => store.dispatch({ type: 'SET_PLAYBACK_RATE', payload: 1.25 }));
+    const rates: number[] = [];
+    store.subscribe(() => rates.push(store.getState().playbackRate));
+    await act(() =>
+      fireGestureHandler(longPress.longPressGesture, [{ state: State.BEGAN }, { state: State.ACTIVE }, { state: State.END }])
+    );
+    expect(rates).toEqual([2, 1.25]);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(longPress.isPlaybackRateIncreased).toBe(false);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('usePanGesture', () => {
+  let pan: ReturnType<typeof usePanGesture>;
+  const Pan = ({ onSwipeUp, onLeft }: { onSwipeUp: () => void; onLeft: (event: unknown) => void }) => {
+    pan = usePanGesture({ onSwipeUp, onLeftVerticalPan: onLeft });
+    return null;
+  };
+  const tree = (onSwipeUp: () => void, onLeft: (event: unknown) => void) => (
+    <GestureHandlerRootView>
+      <VideoProvider config={{ autoPlay: false }}>
+        <VideoPlayer source={{ uri: 'https://example.com/movie.mp4' }}>
+          <Pan onSwipeUp={onSwipeUp} onLeft={onLeft} />
+        </VideoPlayer>
+      </VideoProvider>
+    </GestureHandlerRootView>
+  );
+
+  it('keeps its gesture through new inline callbacks, and calls the latest ones', async () => {
+    const first = { swipe: jest.fn(), left: jest.fn() };
+    const latest = { swipe: jest.fn(), left: jest.fn() };
+    const view = await render(tree(first.swipe, first.left));
+    const gesture = pan.verticalPanGesture;
+    await view.rerender(tree(latest.swipe, latest.left));
+    expect(pan.verticalPanGesture).toBe(gesture);
+
+    await act(() =>
+      fireGestureHandler(pan.verticalPanGesture, [
+        { state: State.BEGAN, x: 10, y: 200, translationY: 0 },
+        { state: State.ACTIVE, x: 10, y: 160, translationY: -40 },
+        { state: State.ACTIVE, x: 10, y: 120, translationY: -80 },
+        { state: State.END, x: 10, y: 120, translationY: -80, velocityY: -1000 },
+      ])
+    );
+    expect(first.left).not.toHaveBeenCalled();
+    expect(latest.left).toHaveBeenCalled();
+    expect(latest.swipe).toHaveBeenCalledTimes(1);
   });
 });

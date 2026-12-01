@@ -1,6 +1,6 @@
 import type {
-  GestureTouchEvent,
-  LongPressGestureFinalizeEvent,
+  LongPressGestureActiveEvent,
+  LongPressGestureDeactivateEvent,
   PanGestureActiveEvent,
   TapGestureDeactivateEvent,
 } from 'react-native-gesture-handler';
@@ -38,19 +38,23 @@ export interface UseDoubleTapGestureProps extends GestureEnabledProps {
 
 /**
  * Props for the usePanGesture hook.
+ *
+ * The pan callbacks are called on every frame of a pan. Make one a worklet (start it with
+ * `'worklet'`) and it runs on the UI thread, with no trip to the JS thread: set a shared value there,
+ * and call JS with `scheduleOnRN` only when you need to. A plain function runs on the JS thread.
  */
 export interface UsePanGestureProps extends GestureEnabledProps {
   /**
-   * A callback function that is called when a vertical pan gesture is performed on the left half of the player.
+   * Called on every frame of a vertical pan on the left half of the player. A worklet runs on the UI thread.
    */
   onLeftVerticalPan?: (e: PanGestureActiveEvent) => void;
   /**
-   * A callback function that is called when a vertical pan gesture is performed on the right half of the player.
+   * Called on every frame of a vertical pan on the right half of the player. A worklet runs on the UI thread.
    */
   onRightVerticalPan?: (e: PanGestureActiveEvent) => void;
   /**
-   * A callback function that is called when a vertical pan gesture is performed anywhere on the player. While
-   * it's set, `onLeftVerticalPan` and `onRightVerticalPan` aren't called.
+   * Called on every frame of a vertical pan anywhere on the player. While it's set, `onLeftVerticalPan` and
+   * `onRightVerticalPan` aren't called. A worklet runs on the UI thread.
    */
   onGlobalVerticalPan?: (e: PanGestureActiveEvent) => void;
   /**
@@ -78,14 +82,14 @@ export interface UseSingleTapGestureProps extends GestureEnabledProps {
  */
 export interface UseLongPressGestureProps extends GestureEnabledProps {
   /**
-   * A callback function that is called when a long press gesture starts.
+   * Called as a press held for 2 seconds speeds playback up, with where the press is.
    */
-  onLongPressStart?: (e: GestureTouchEvent) => void;
+  onLongPressStart?: (e: LongPressGestureActiveEvent) => void;
 
   /**
-   * A callback function that is called when a long press gesture ends.
+   * Called as that press ends and playback goes back to its rate.
    */
-  onLongPressEnd?: (e: LongPressGestureFinalizeEvent) => void;
+  onLongPressEnd?: (e: LongPressGestureDeactivateEvent) => void;
 }
 
 /**

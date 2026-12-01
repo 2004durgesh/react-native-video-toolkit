@@ -1,10 +1,10 @@
-import { useMemo, useRef, useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   useLongPressGesture as useGestureLongPress,
-  type GestureTouchEvent,
   type LongPressGesture,
+  type LongPressGestureActiveEvent,
   type LongPressGestureConfig,
-  type LongPressGestureFinalizeEvent,
+  type LongPressGestureDeactivateEvent,
 } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { UseLongPressGestureProps } from '../../types';
@@ -13,9 +13,16 @@ import { usePlayerCommands } from '../../providers/PlayerCommands';
 import { useValueStore, type ValueStore } from '../../utils/valueStore';
 import { BOOSTED_RATE } from './tap';
 
+/** How long a press holds before playback speeds up. */
+const BOOST_AFTER_MS = 2000;
+
 /**
  * The long press's boost, with `isPlaybackRateIncreased` in a store rather than state, so the
- * component that owns the gesture doesn't re-render on every touch: only the badge that reads it does.
+ * component that owns the gesture doesn't re-render: only the badge that reads it does.
+ *
+ * The gesture times the press itself, on the native side, and activates after 2 seconds: the JS
+ * thread hears of it only as the boost starts and ends, not on every touch. `GestureHandler` runs it
+ * alongside the taps and the pan, which the press makes fail by holding still.
  *
  * @param {UseLongPressGestureProps} props - The hook's props.
  * @returns {{ longPressGesture: LongPressGesture, boosted: ValueStore<boolean> }} The gesture, and
@@ -29,7 +36,6 @@ export const useLongPressBoost = ({
 }: UseLongPressGestureProps = {}): { longPressGesture: LongPressGesture; boosted: ValueStore<boolean> } => {
   const { setRate } = usePlayerCommands();
   const store = useVideoStore();
-  const longPressGestureStarted = useRef(false);
   // The rate picked before the 2x boost, so releasing goes back to it rather than to 1x
   const rateBeforeBoost = useRef(1);
   const boosted = useValueStore(false);
@@ -38,46 +44,23 @@ export const useLongPressBoost = ({
   useEffect(() => {
     callbacks.current = { onLongPressStart, onLongPressEnd };
   });
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
 
-  const startLongPress = useCallback(
-    (event: GestureTouchEvent) => {
-      longPressGestureStarted.current = false;
-      boosted.set(false);
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-
-      timeoutRef.current = setTimeout(() => {
-        longPressGestureStarted.current = true;
-        rateBeforeBoost.current = store.getState().playbackRate;
-        boosted.set(true);
-        callbacks.current.onLongPressStart?.(event);
-        setRate(BOOSTED_RATE);
-      }, 2000);
+  const startBoost = useCallback(
+    (event: LongPressGestureActiveEvent) => {
+      rateBeforeBoost.current = store.getState().playbackRate;
+      boosted.set(true);
+      callbacks.current.onLongPressStart?.(event);
+      setRate(BOOSTED_RATE);
     },
     [boosted, setRate, store]
   );
 
-  const endLongPress = useCallback(
-    (event: LongPressGestureFinalizeEvent) => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
-      if (longPressGestureStarted.current) {
-        setRate(rateBeforeBoost.current);
-        callbacks.current.onLongPressEnd?.(event);
-        longPressGestureStarted.current = false;
-        boosted.set(false);
-      }
+  const endBoost = useCallback(
+    (event: LongPressGestureDeactivateEvent) => {
+      if (!boosted.get()) return;
+      setRate(rateBeforeBoost.current);
+      callbacks.current.onLongPressEnd?.(event);
+      boosted.set(false);
     },
     [boosted, setRate]
   );
@@ -86,16 +69,17 @@ export const useLongPressBoost = ({
   const config = useMemo<LongPressGestureConfig>(
     () => ({
       enabled,
-      onTouchesDown: (event) => {
+      minDuration: BOOST_AFTER_MS,
+      onActivate: (event) => {
         'worklet';
-        scheduleOnRN(startLongPress, event);
+        scheduleOnRN(startBoost, event);
       },
-      onFinalize: (event) => {
+      onDeactivate: (event) => {
         'worklet';
-        scheduleOnRN(endLongPress, event);
+        scheduleOnRN(endBoost, event);
       },
     }),
-    [enabled, startLongPress, endLongPress]
+    [enabled, startBoost, endBoost]
   );
   const longPressGesture = useGestureLongPress(config);
 

@@ -3,7 +3,7 @@ import { useDoubleTapSeek, type DoubleTapValue } from '../hooks/gestures/useDoub
 import { useLongPressBoost } from '../hooks/gestures/useLongPressBoost';
 import React, { type FC, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { GestureDetector, useExclusiveGestures } from 'react-native-gesture-handler';
+import { GestureDetector, useExclusiveGestures, useSimultaneousGestures } from 'react-native-gesture-handler';
 import Animated, { FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { useVideoSelector } from '../providers';
 import type { GestureHandlerProps } from '../types';
@@ -107,14 +107,12 @@ export const GestureHandler: FC<GestureHandlerProps> = ({
     onSwipeDown,
     enabled: panEnabled,
   });
-  // In order of priority: each gesture waits for the ones before it to fail. Composing is a hook, so
-  // all four are always in; the ones turned off with `enabled` take no touches and hold none back.
-  const composedGesture = useExclusiveGestures(
-    doubleTapGesture,
-    singleTapGesture,
-    verticalPanGesture,
-    longPressGesture
-  );
+  // The taps and the pan in order of priority: each waits for the ones before it to fail. The long
+  // press runs alongside them, timing itself: by the time it activates the taps have failed, and the
+  // pan never started, as the finger held still. Composing is a hook, so all four are always in; the
+  // ones turned off with `enabled` take no touches and hold none back.
+  const tapsAndPan = useExclusiveGestures(doubleTapGesture, singleTapGesture, verticalPanGesture);
+  const composedGesture = useSimultaneousGestures(tapsAndPan, longPressGesture);
   return (
     <GestureDetector gesture={composedGesture}>
       <View style={StyleSheet.absoluteFill}>

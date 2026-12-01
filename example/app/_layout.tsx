@@ -5,16 +5,17 @@ import RNOrientationDirector, { Orientation } from 'react-native-orientation-dir
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
-import { VideoPortalHost, VideoProvider, useVideo } from 'react-native-video-toolkit';
+import { VideoPortalHost, VideoProvider, useVideoSelector } from 'react-native-video-toolkit';
 import { APP_PORTAL_HOST } from '../constants';
 
 function AppContent() {
-  const { state } = useVideo();
+  // `fullscreen` alone: useVideo() would re-render the whole app on every player state change
+  const fullscreen = useVideoSelector((state) => state.fullscreen);
 
   useEffect(() => {
     // Hide status bar in fullscreen mode
-    StatusBar.setHidden(state.fullscreen);
-  }, [state.fullscreen]);
+    StatusBar.setHidden(fullscreen);
+  }, [fullscreen]);
 
   return <Slot />;
 }

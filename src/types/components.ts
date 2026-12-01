@@ -186,6 +186,6 @@ export interface VideoComponents {
   Slider: ComponentType<SliderProps>;
   /** Shown while buffering. Default: `ActivityIndicator`. */
   Spinner: ComponentType<SpinnerProps>;
-  /** Wraps every control button. Default: a material ripple (a hover and press tint on web). */
+  /** Wraps every control button. Default: a round tint while pressed (and on hover on web), run natively. */
   PressFeedback: ComponentType<PressFeedbackProps>;
 }

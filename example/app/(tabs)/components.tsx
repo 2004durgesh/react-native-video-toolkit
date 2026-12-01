@@ -5,7 +5,7 @@ import {
   VideoPlayer,
   DefaultLayout,
   VideoProvider,
-  useVideo,
+  useVideoSelector,
   type SheetProps,
   type SpinnerProps,
   type VideoComponents,
@@ -99,12 +99,13 @@ function ComponentsContent({
   controls: 'default' | 'custom';
   onControlsChange: (controls: 'default' | 'custom') => void;
 }) {
-  const { state } = useVideo();
+  // `fullscreen` alone: useVideo() would re-render the screen on every player state change
+  const fullscreen = useVideoSelector((state) => state.fullscreen);
   useHideTabBarInFullscreen();
 
   const player = (
-    <View style={state.fullscreen ? styles.fullscreenContainer : styles.playerContainer}>
-      <VideoPlayer source={SOURCE} containerStyle={state.fullscreen ? styles.fullscreenVideo : undefined}>
+    <View style={fullscreen ? styles.fullscreenContainer : styles.playerContainer}>
+      <VideoPlayer source={SOURCE} containerStyle={fullscreen ? styles.fullscreenVideo : undefined}>
         <DefaultLayout title="Tears of Steel" subtitle="Custom components" />
       </VideoPlayer>
     </View>
@@ -113,12 +114,10 @@ function ComponentsContent({
   // Fullscreen hides everything but the player, in the same tree: returning a different tree for
   // fullscreen remounted the player, which restarted the video from the beginning on every switch
   return (
-    <SafeAreaView
-      style={state.fullscreen ? styles.fullscreenWrapper : styles.container}
-      edges={state.fullscreen ? [] : ['top']}>
-      <StatusBar hidden={state.fullscreen} barStyle="light-content" />
+    <SafeAreaView style={fullscreen ? styles.fullscreenWrapper : styles.container} edges={fullscreen ? [] : ['top']}>
+      <StatusBar hidden={fullscreen} barStyle="light-content" />
 
-      {!state.fullscreen && (
+      {!fullscreen && (
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Custom Components</Text>
           <Text style={styles.headerSubtitle}>Bring your own sheet, slider, spinner and buttons</Text>
@@ -126,8 +125,8 @@ function ComponentsContent({
       )}
 
       {/* On TV the choices sit beside the player, as stacked they pushed its controls off the screen */}
-      <View style={state.fullscreen ? styles.fullscreenWrapper : Platform.isTV ? styles.tvBody : undefined}>
-        {!state.fullscreen && (
+      <View style={fullscreen ? styles.fullscreenWrapper : Platform.isTV ? styles.tvBody : undefined}>
+        {!fullscreen && (
           <View style={Platform.isTV ? styles.tvChoices : undefined}>
             <Choice
               title="Menu sheet"
@@ -159,7 +158,7 @@ function ComponentsContent({
         {player}
       </View>
 
-      {!state.fullscreen && (
+      {!fullscreen && (
         <Text style={styles.hint}>
           Open the menu with the gear icon to see the sheet, and drag the progress bar or volume slider to see the
           slider. The spinner shows while the video buffers, for example right after a seek.

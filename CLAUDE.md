@@ -159,6 +159,11 @@ Tests check behaviour through public API, and each one should fail on a real reg
 
   - When the `mcp__argent__*` tools aren't loaded, call the same tools through the CLI: `argent run <tool> --udid <id> --x 0.5 --y 0.5` or `--args '<json>'`. `argent tools describe <tool>` lists a tool's flags. The skills' steps apply unchanged.
   - Use argent rather than raw `adb input`, `simctl` or osascript for taps and gestures. adb stays for what argent has no tool for: logcat, `reverse`, installs, deep links.
+- **iOS red box "You don't have permission to save the file ReactNativeDevBundle.js in the folder tmp":** a security agent on this Mac tags the app's cached bundle (`com.dgagent.*` extended attributes, see `xattr -l`) and sometimes blocks the app from overwriting it. The code isn't at fault. Delete the cache and relaunch the app:
+
+  ```sh
+  rm "$(xcrun simctl get_app_container <udid> videotoolkit.example data)/tmp/ReactNativeDevBundle.js"
+  ```
 
 ## Docs and JSDoc style
 

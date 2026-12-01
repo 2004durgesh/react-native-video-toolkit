@@ -1,4 +1,4 @@
-import React, { type ComponentType, type ReactElement } from 'react';
+import React, { memo, useMemo, type ComponentType, type ReactElement } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import type { SubtitleTrack } from '../../tracks/types';
 import { usePlaybackRate, useSettings } from '../../hooks';
@@ -69,7 +69,10 @@ const videoTrackTestIDs = (tracks: { height?: number }[], taken: string[]): stri
   });
 };
 
-/** The settings menu's sections, from the player's tracks, its rate and the rates it offers. */
+/**
+ * The settings menu's sections, from the player's tracks, its rate and the rates it offers. Each is
+ * memoized on what it shows, so picking a rate re-renders the rate's row and list but not the rest.
+ */
 const useSettingsSections = ({ pinSubtitleTrack, slots }: SettingsMenuProps): SettingsSection[] => {
   const {
     audioTrack,
@@ -85,15 +88,11 @@ const useSettingsSections = ({ pinSubtitleTrack, slots }: SettingsMenuProps): Se
   const customVideoList = useSettingsContext().state.isCustomVideoList;
   const { playbackRate, setPlaybackRate } = usePlaybackRate();
   const playbackRates = useVideoSelector((state) => state.config.playbackRates);
+  const beforeSubtitleTracks = slots?.beforeSubtitleTracks;
+  const afterSubtitleTracks = slots?.afterSubtitleTracks;
 
-  const videoOptionIDs = videoTrackTestIDs(videoTracks, customVideoList ? [] : ['auto']);
-  // Pinned tracks go above "Off", which leads the rest
-  const subtitleTracks = pinSubtitleTrack
-    ? [...textTracks.filter(pinSubtitleTrack), ...textTracks.filter((track) => !pinSubtitleTrack(track))]
-    : textTracks;
-
-  return [
-    {
+  const audio = useMemo<SettingsSection>(
+    () => ({
       view: 'audio',
       id: 'audio',
       label: 'Audio',
@@ -107,8 +106,13 @@ const useSettingsSections = ({ pinSubtitleTrack, slots }: SettingsMenuProps): Se
         select: () => setAudioTrack(track),
       })),
       empty: 'No audio tracks available',
-    },
-    {
+    }),
+    [audioTrack, audioTracks, setAudioTrack]
+  );
+
+  const video = useMemo<SettingsSection>(() => {
+    const optionIDs = videoTrackTestIDs(videoTracks, customVideoList ? [] : ['auto']);
+    return {
       view: 'video',
       id: 'video',
       label: 'Video',
@@ -120,49 +124,68 @@ const useSettingsSections = ({ pinSubtitleTrack, slots }: SettingsMenuProps): Se
           ? []
           : [{ id: 'auto', label: 'Auto', selected: !videoTrack, select: () => setVideoTrack(null) }]),
         ...videoTracks.map((track, i) => ({
-          id: videoOptionIDs[i]!,
+          id: optionIDs[i]!,
           label: videoTrackLabel(track),
           selected: isSelectedVideoTrack(videoTrack, track),
           select: () => setVideoTrack(track),
         })),
       ],
       empty: 'No video tracks available',
-    },
-    {
+    };
+  }, [videoTrack, videoTracks, customVideoList, setVideoTrack]);
+
+  const subtitles = useMemo<SettingsSection>(() => {
+    // Pinned tracks go above "Off", which leads the rest
+    const listed = pinSubtitleTrack
+      ? [...textTracks.filter(pinSubtitleTrack), ...textTracks.filter((track) => !pinSubtitleTrack(track))]
+      : textTracks;
+    return {
       view: 'subtitles',
       id: 'subtitles',
       label: 'Subtitles',
       icon: Subtitles,
       value: textTrack ? trackLabel(textTrack) : 'Off',
-      options: subtitleTracks.map((track) => ({
+      options: listed.map((track) => ({
         id: isOffTrack(track) ? 'off' : String(track.index),
         label: trackLabel(track),
         selected: textTrack?.index === track.index,
         select: () => setTextTrack(track),
       })),
       empty: 'No subtitles available',
-      before: slots?.beforeSubtitleTracks,
-      after: slots?.afterSubtitleTracks,
-    },
-    {
+      before: beforeSubtitleTracks,
+      after: afterSubtitleTracks,
+    };
+  }, [textTrack, textTracks, pinSubtitleTrack, setTextTrack, beforeSubtitleTracks, afterSubtitleTracks]);
+
+  const rate = useMemo<SettingsSection>(
+    () => ({
       view: 'playbackRate',
       id: 'rate',
       label: 'Playback Rate',
       icon: Speed,
       value: `${playbackRate}x`,
-      options: playbackRates.map((rate) => ({
-        id: String(rate),
-        label: `${rate}x`,
-        selected: playbackRate === rate,
-        select: () => setPlaybackRate(rate),
+      options: playbackRates.map((value) => ({
+        id: String(value),
+        label: `${value}x`,
+        selected: playbackRate === value,
+        select: () => setPlaybackRate(value),
       })),
       empty: 'No playback rates available',
-    },
-  ];
+    }),
+    [playbackRate, playbackRates, setPlaybackRate]
+  );
+
+  return useMemo(() => [audio, video, subtitles, rate], [audio, video, subtitles, rate]);
 };
 
 /** A row of the first view: the section's icon and label, and its current choice. */
-const SettingsRow = ({ section, testID }: { section: SettingsSection; testID: string }): ReactElement => {
+const SettingsRow = memo(function SettingsRow({
+  section,
+  testID,
+}: {
+  section: SettingsSection;
+  testID: string;
+}): ReactElement {
   const color = useVideoSelector((state) => state.theme.colors.menuText);
   const iconSize = useVideoSelector((state) => state.theme.iconSizes.sm);
   const Icon = section.icon;
@@ -177,10 +200,16 @@ const SettingsRow = ({ section, testID }: { section: SettingsSection; testID: st
       </View>
     </Menu.Item>
   );
-};
+});
 
 /** A section's choices, one of them picked, or what it says when there are none. */
-const OptionList = ({ section, testID }: { section: SettingsSection; testID: string }): ReactElement => {
+const OptionList = memo(function OptionList({
+  section,
+  testID,
+}: {
+  section: SettingsSection;
+  testID: string;
+}): ReactElement {
   const color = useVideoSelector((state) => state.theme.colors.menuText);
   return section.options.length > 0 ? (
     <ScrollView style={styles.list}>
@@ -205,7 +234,7 @@ const OptionList = ({ section, testID }: { section: SettingsSection; testID: str
       {section.after}
     </>
   );
-};
+});
 
 /**
  * Renders the settings button and the settings menu it opens.

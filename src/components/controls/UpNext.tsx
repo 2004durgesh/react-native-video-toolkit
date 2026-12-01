@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useEffectEvent, useState } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useVideoSelector } from '../../providers';
 import { useControlsController } from '../../providers/ControlsController';
@@ -117,11 +117,8 @@ export const UpNext = ({
     moveTVFocus('upNext');
   }, [visible, hideControls, moveTVFocus]);
 
-  // The latest callback, so a parent passing a new function each render doesn't restart the timer
-  const onPlayNextRef = useRef(onPlayNext);
-  useEffect(() => {
-    onPlayNextRef.current = onPlayNext;
-  });
+  // Reads the latest callback, so a parent passing a new function each render doesn't restart the timer
+  const playNextWhenDone = useEffectEvent(() => onPlayNext());
 
   useEffect(() => {
     if (!visible) return;
@@ -129,7 +126,7 @@ export const UpNext = ({
       setDismissed(true);
       // The controls are hidden, so the remote goes to the player itself
       moveTVFocus('surface');
-      onPlayNextRef.current();
+      playNextWhenDone();
       return;
     }
     const timer = setTimeout(() => setSecondsLeft((seconds) => seconds - 1), 1000);

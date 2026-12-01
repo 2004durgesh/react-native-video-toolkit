@@ -75,7 +75,9 @@ const MyVideoPlayer = () => {
 
 ## `useLongPressGesture()`
 
-A hook for handling long press gestures to temporarily increase playback rate.
+A hook for a press that plays at 2x while held. The gesture activates after the press has held still for 2 seconds, and playback goes back to its rate when it ends. The press is timed natively, so ordinary touches don't reach the JS thread.
+
+To use it with other gestures on the same view, compose it with `useSimultaneousGestures` rather than `useExclusiveGestures`: an exclusive pan or tap before it would hold it back while it waits for them to fail.
 
 ### Usage
 
@@ -99,11 +101,11 @@ export const Player = () => {
 
 ### Props
 
-| Prop               | Type                                             | Default     | Description                                                                                                 |
-| ------------------ | ------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `onLongPressStart` | `(event: GestureTouchEvent) => void`             | `undefined` | A callback function that is called when a long press gesture starts.                                        |
-| `onLongPressEnd`   | `(event: LongPressGestureFinalizeEvent) => void` | `undefined` | A callback function that is called when a long press gesture ends.                                          |
-| `enabled`          | `boolean`                                        | `true`      | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there. |
+| Prop               | Type                                               | Default     | Description                                                                                                 |
+| ------------------ | -------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `onLongPressStart` | `(event: LongPressGestureActiveEvent) => void`     | `undefined` | Called as a press held for 2 seconds speeds playback up, with where the press is.                           |
+| `onLongPressEnd`   | `(event: LongPressGestureDeactivateEvent) => void` | `undefined` | Called as that press ends and playback goes back to its rate.                                               |
+| `enabled`          | `boolean`                                          | `true`      | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there. |
 
 ### Returns
 
@@ -266,14 +268,14 @@ export const Player = () => {
 
 ### Props
 
-| Prop                  | Type                                     | Default    | Description                                                                                                 |
-| --------------------- | ---------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| `onLeftVerticalPan`   | `(event: PanGestureActiveEvent) => void` | `optional` | A callback function that is called when a vertical pan gesture is detected on the left half of the player.  |
-| `onRightVerticalPan`  | `(event: PanGestureActiveEvent) => void` | `optional` | A callback function that is called when a vertical pan gesture is detected on the right half of the player. |
-| `onGlobalVerticalPan` | `(event: PanGestureActiveEvent) => void` | `optional` | A callback function that is called when a vertical pan gesture is detected anywhere on the player.          |
-| `onSwipeUp`           | `() => void`                             | `optional` | Called once when a vertical pan ends as an upward swipe (moved over 60 px or faster than 800 px/s).         |
-| `onSwipeDown`         | `() => void`                             | `optional` | Called once when a vertical pan ends as a downward swipe (moved over 60 px or faster than 800 px/s).        |
-| `enabled`             | `boolean`                                | `true`     | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there. |
+| Prop                  | Type                                     | Default    | Description                                                                                                                 |
+| --------------------- | ---------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `onLeftVerticalPan`   | `(event: PanGestureActiveEvent) => void` | `optional` | Called on every frame of a vertical pan on the left half of the player. A worklet runs on the UI thread.                    |
+| `onRightVerticalPan`  | `(event: PanGestureActiveEvent) => void` | `optional` | Called on every frame of a vertical pan on the right half of the player. A worklet runs on the UI thread.                   |
+| `onGlobalVerticalPan` | `(event: PanGestureActiveEvent) => void` | `optional` | Called on every frame of a vertical pan anywhere on the player, in place of the two above. A worklet runs on the UI thread. |
+| `onSwipeUp`           | `() => void`                             | `optional` | Called once when a vertical pan ends as an upward swipe (moved over 60 px or faster than 800 px/s).                         |
+| `onSwipeDown`         | `() => void`                             | `optional` | Called once when a vertical pan ends as a downward swipe (moved over 60 px or faster than 800 px/s).                        |
+| `enabled`             | `boolean`                                | `true`     | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there.                 |
 
 ### Returns
 
@@ -319,3 +321,40 @@ const MyVideoPlayer = () => {
   );
 };
 ```
+
+### Run a pan on the UI thread
+
+A pan callback is called on every frame of the pan. A plain function runs on the JS thread, so each frame waits for it. Start the function with `'worklet'` and it runs on the UI thread instead, with no trip to the JS thread: update shared values there, and call JS with `scheduleOnRN` only when you need to.
+
+```tsx
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { StyleSheet } from 'react-native';
+import { DefaultLayout, VideoPlayer } from 'react-native-video-toolkit';
+
+const DimmablePlayer = () => {
+  const brightness = useSharedValue(1);
+  const dim = useAnimatedStyle(() => ({ opacity: 1 - brightness.value }));
+
+  return (
+    <VideoPlayer
+      source={{ uri: 'https://example.com/video.mp4' }}
+      gestureProps={{
+        // On the UI thread, on every frame of a pan on the left half
+        onLeftVerticalPan: (event) => {
+          'worklet';
+          brightness.value = Math.min(1, Math.max(0.2, brightness.value - event.changeY / 300));
+        },
+      }}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dim]} />
+      <DefaultLayout />
+    </VideoPlayer>
+  );
+};
+
+const styles = StyleSheet.create({ dim: { backgroundColor: 'black' } });
+```
+
+<Callout type="info">
+  The gesture is rebuilt when a worklet callback changes. If the component around it re-renders often, keep the worklet
+  stable with `useCallback`. Plain functions don't have this cost: the toolkit always calls the latest one.
+</Callout>

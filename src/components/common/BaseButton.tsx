@@ -108,7 +108,7 @@ export const TVBaseButton = ({
 /**
  * `BaseButton` is a foundational component for creating interactive buttons within the video player.
  * It handles the tap gesture and wraps its content in the `PressFeedback` from `VideoProvider`'s
- * `components` (a material ripple by default) for a consistent user experience. On TV it's a button
+ * `components` (a round press tint by default) for a consistent user experience. On TV it's a button
  * the remote can focus, highlighted while focused.
  *
  * @param {BaseButtonProps} props - The props for the BaseButton component.

@@ -75,6 +75,7 @@
     "@eslint/eslintrc": "^3.3.0",
     "@eslint/js": "^9.22.0",
     "@react-native-community/cli": "latest",
+    "@react-native/assets-registry": "^0.83.1",
     "@react-native/babel-preset": "0.88.0",
     "@react-native/eslint-config": "^0.73.1",
     "@react-native/jest-preset": "0.88.0",
@@ -82,7 +83,6 @@
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "^29.5.5",
     "@types/react": "^19.0.0",
-    "@types/react-native-material-ripple": "^0.9.6",
     "@typescript-eslint/eslint-plugin": "latest",
     "commitlint": "^17.0.2",
     "del-cli": "^5.1.0",
@@ -112,8 +112,9 @@
     "typescript": "^5.8.3"
   },
   "resolutions": {
-    "@types/react": "^18.2.44",
-    "@videojs/react": "10.0.0-beta.11"
+    "@types/react": "^19.3.3",
+    "@videojs/react": "10.0.0-beta.11",
+    "eslint-plugin-react-hooks": "^7.1.1"
   },
   "peerDependencies": {
     "react": "*",
@@ -155,7 +156,7 @@
       "<rootDir>/lib/"
     ],
     "transformIgnorePatterns": [
-      "node_modules/(?!((jest-)?react-native|@react-native(-community)?|react-native-reanimated|react-native-worklets|react-native-gesture-handler|react-native-video|react-native-svg|react-native-orientation-director|react-native-awesome-slider|react-native-material-ripple|@rn-primitives)/)"
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?|react-native-reanimated|react-native-worklets|react-native-gesture-handler|react-native-video|react-native-svg|react-native-orientation-director|react-native-awesome-slider|@rn-primitives)/)"
     ]
   },
   "release-it": {
@@ -216,7 +217,6 @@
   "dependencies": {
     "@rn-primitives/dialog": "^1.4.0",
     "@rn-primitives/portal": "^1.4.0",
-    "react-native-awesome-slider": "^2.9.0",
-    "react-native-material-ripple": "^0.9.1"
+    "react-native-awesome-slider": "^2.9.0"
   }
 }
