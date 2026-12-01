@@ -263,15 +263,50 @@ describe('native fullscreen', () => {
     expect(view().exitFullscreen).not.toHaveBeenCalled();
   });
 
-  it("keeps the inline layout, and the toolkit's Back handler out of the way", async () => {
-    jest.replaceProperty(Platform, 'OS', 'android');
-    const addListener = jest.spyOn(BackHandler, 'addEventListener');
+  it("takes what the platform's controls did to playback as fullscreen closes", async () => {
+    const { handle, state } = await setUp({ fullscreenMode: 'native' });
+    await act(() => lastPlayer().load());
+    await act(() => handle.current!.playback.setPlaying(true));
+    await act(() => nativeVideo().props.onFullscreenChange(true));
+    // The viewer pauses with the platform's controls, which the store doesn't hear of
+    lastPlayer().isPlaying = false;
+    await act(() => nativeVideo().props.onFullscreenChange(false));
+    expect(state().isPlaying).toBe(false);
+  });
+
+  it('keeps playing through fullscreen closing while it buffers, as Android reports that as paused', async () => {
+    const { handle, state } = await setUp({ fullscreenMode: 'native' });
+    await act(() => lastPlayer().load());
+    await act(() => handle.current!.playback.setPlaying(true));
+    await act(() => nativeVideo().props.onFullscreenChange(true));
+    await act(() => lastPlayer().emit('onBuffer', true));
+    lastPlayer().isPlaying = false;
+    await act(() => nativeVideo().props.onFullscreenChange(false));
+    expect(state().isPlaying).toBe(true);
+  });
+
+  it('keeps the inline layout', async () => {
     const { handle } = await setUp({ fullscreenMode: 'native' });
     const inline = StyleSheet.flatten(nativeVideo().props.style);
     await act(() => nativeVideo().props.onFullscreenChange(true));
     expect(handle.current!.fullscreen.fullscreen).toBe(true);
     expect(StyleSheet.flatten(nativeVideo().props.style)).toEqual(inline);
+  });
+
+  it("closes on Android's Back, which then goes no further, so the screen stays", async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const addListener = jest.spyOn(BackHandler, 'addEventListener');
+    await setUp({ fullscreenMode: 'native' });
     expect(addListener).not.toHaveBeenCalled();
+    await act(() => nativeVideo().props.onFullscreenChange(true));
+    const onBack = addListener.mock.calls.at(-1)![1];
+    let handled = false;
+    await act(() => {
+      handled = (onBack as () => boolean | null | undefined)() === true;
+    });
+    // Consumed, so a navigator doesn't also go back; the view is asked to close
+    expect(handled).toBe(true);
+    expect(view().exitFullscreen).toHaveBeenCalledTimes(1);
   });
 
   it('opens in landscape with screen rotation, in any orientation without, or as viewProps say', async () => {

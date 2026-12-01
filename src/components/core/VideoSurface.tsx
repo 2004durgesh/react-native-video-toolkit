@@ -251,9 +251,23 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
 
   const attachView = useCallback((view: VideoViewRef | null) => commands.attachView(view), [commands]);
 
+  /**
+   * The platform's controls play and pause the video while they're in charge (native fullscreen,
+   * picture-in-picture), past the store, so as they hand back the store takes the player's state:
+   * the toolkit's play button then matches what the video does. Not while buffering, when Android
+   * reports a video that's about to play as paused.
+   */
+  const takePlayingFromPlayer = () => {
+    const state = store.getState();
+    if (state.buffering) return;
+    const playing = player.isPlaying;
+    if (playing !== state.isPlaying) commands.setPlaying(playing);
+  };
+
   const viewHandlers = {
     onPictureInPictureChange: (isActive: boolean) => {
       dispatch({ type: 'SET_PICTURE_IN_PICTURE', payload: isActive });
+      if (!isActive) takePlayingFromPlayer();
       if (isActive) {
         store.getState().config.onEnterPictureInPicture?.();
       } else {
@@ -271,6 +285,7 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
       if (nativeFullscreen) {
         setNativeControls(isActive);
         commands.syncNativeFullscreen(isActive);
+        if (!isActive) takePlayingFromPlayer();
       }
       viewProps?.onFullscreenChange?.(isActive);
     },

@@ -13,19 +13,23 @@ import { isToolkitFullscreen } from './mode';
  * @internal
  */
 export const useFullscreenExits = (): void => {
-  // Native fullscreen has its own: Android's Back, iOS's swipe and Done, the browser's Esc
-  const fullscreen = useVideoSelector(isToolkitFullscreen);
+  // Native fullscreen has its own swipe and Done on iOS, and Esc in the browser
+  const toolkitFullscreen = useVideoSelector(isToolkitFullscreen);
+  const fullscreen = useVideoSelector((state) => state.fullscreen);
   const native = useVideoSelector((state) => state.config.fullscreenMode === 'native');
   const { exitFullscreen } = usePlayerCommands();
 
   useEffect(() => (native ? undefined : onPlatformFullscreenExit(exitFullscreen)), [native, exitFullscreen]);
 
+  // Android's Back in both modes. In native fullscreen, React Native's own back callback gets the
+  // press ahead of the fullscreen screen's, so without this Back left the screen (a navigator took
+  // it, closing fullscreen on the way); `exitFullscreen` asks the view, which ignores a second exit.
   useEffect(() => {
-    if (!fullscreen || !PlatformUtils.isAndroid() || PlatformUtils.isTV()) return;
+    if (!(toolkitFullscreen || (native && fullscreen)) || !PlatformUtils.isAndroid() || PlatformUtils.isTV()) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       exitFullscreen();
       return true;
     });
     return () => subscription.remove();
-  }, [fullscreen, exitFullscreen]);
+  }, [toolkitFullscreen, native, fullscreen, exitFullscreen]);
 };
