@@ -15,71 +15,98 @@ export const VideoPlayerComponent = () => <VideoProvider>{/* Your video player c
 
 ## Props
 
-| Prop       | Type                         | Default    | Description                             |
-| ---------- | ---------------------------- | ---------- | --------------------------------------- |
-| `config`   | `Partial<VideoPlayerConfig>` | `{}`       | The configuration for the video player. |
-| `theme`    | `Partial<Theme>`             | `{}`       | The theme for the video player.         |
-| `children` | `ReactNode`                  | `required` | The children to render.                 |
+| Prop         | Type                                                              | Default    | Description                                                                                                                                         |
+| ------------ | ----------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`     | `Partial<VideoPlayerConfig>`                                      | `{}`       | The configuration for the video player.                                                                                                             |
+| `theme`      | [`ThemeOverrides`](../types/theme#themeoverrides)                 | `{}`       | The theme for the video player. Any group or key left out keeps its default.                                                                        |
+| `components` | [`Partial<VideoComponents>`](../types/components#videocomponents) | `{}`       | Replacements for the sheet, sliders, spinner and press feedback the player renders. See [Custom Components](../../custom-components).               |
+| `portalHost` | `string`                                                          | –          | Name of a [`VideoPortalHost`](#videoportalhost) to open the settings sheet in. When left out, the provider renders its own host after its children. |
+| `children`   | `ReactNode`                                                       | `required` | The children to render.                                                                                                                             |
+
+## VideoPortalHost
+
+The settings sheet opens in a portal host that `VideoProvider` renders after its children. If the provider sits inside a screen (for example one tab of a tab navigator), the sheet is drawn inside that screen, so the navigator's tab bar or header can end up on top of it.
+
+To open the sheet above your navigation instead, render a `VideoPortalHost` at the app root, after the navigator, and pass its name to `portalHost`. One host can serve every player in the app.
+
+```tsx
+import { Slot } from 'expo-router';
+import { DefaultLayout, VideoPlayer, VideoPortalHost, VideoProvider } from 'react-native-video-toolkit';
+
+// App root, e.g. app/_layout.tsx
+export default function RootLayout() {
+  return (
+    <>
+      <Slot />
+      <VideoPortalHost name="app" />
+    </>
+  );
+}
+
+// Any screen
+export const PlayerScreen = () => (
+  <VideoProvider portalHost="app">
+    <VideoPlayer source={{ uri: 'https://example.com/video.mp4' }}>
+      <DefaultLayout />
+    </VideoPlayer>
+  </VideoProvider>
+);
+```
+
+<Callout type="info">
+  This applies to the default sheet. A custom `Sheet` renders wherever its library puts it; for `@gorhom/bottom-sheet`,
+  place `BottomSheetModalProvider` at the app root for the same effect.
+</Callout>
 
 ## State
 
-The `VideoProvider` manages the following state:
+The `VideoProvider` manages the following state. Read it with [`useVideoSelector()`](../hooks/provider-hooks#usevideoselector), which re-renders only when the part you select changes, or [`useVideo()`](../hooks/provider-hooks#usevideo), which re-renders on every change:
 
-| State                | Type                                                        | Description                                          |                                                                                                               |
-| -------------------- | ----------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `isPlaying`          | `boolean`                                                   | Whether the video is playing.                        |                                                                                                               |
-| `currentTime`        | `number`                                                    | The current time of the video in seconds.            |                                                                                                               |
-| `playableDuration`   | `number`                                                    | The playable duration of the video in seconds.       |                                                                                                               |
-| `duration`           | `number`                                                    | The duration of the video in seconds.                |                                                                                                               |
-| `buffering`          | `boolean`                                                   | Whether the video is buffering.                      |                                                                                                               |
-| `muted`              | `boolean`                                                   | Whether the video is muted.                          |                                                                                                               |
-| `volume`             | `number`                                                    | The volume of the video.                             |                                                                                                               |
-| `playbackRate`       | `number`                                                    | The playback rate of the video.                      |                                                                                                               |
-| `fullscreen`         | `boolean`                                                   | Whether the video is in fullscreen mode.             |                                                                                                               |
-| `error`              | `string  `                                                  | `null`                                               | An error message, if any.                                                                                     |
-| `config`             | [`VideoPlayerConfig`](../types/video.mdx#videoplayerconfig) | The configuration for the video player.              |                                                                                                               |
-| `theme`              | [`Theme`](../types/theme.mdx)                               | The theme for the video player.                      |                                                                                                               |
-| `player`             | `VideoPlayer \| null`                                       | `null`                                               | The react-native-video player instance, e.g. for `player.seekTo(seconds)`. Set once `VideoPlayer` creates it. |
-| `controlsVisible`    | `boolean`                                                   | `true`                                               | Whether the controls are currently visible.                                                                   |
-| `hideTimeoutRef`     | `NodeJS.Timeout`                                            | `null`                                               | A timeout ref for hiding the controls.                                                                        |
-| `videoWrapperLayout` | `LayoutRectangle`                                           | The layout of the view wrapping the video component. |                                                                                                               |
-| `videoLayout`        | `LayoutRectangle`                                           | The layout of the video component.                   |                                                                                                               |
-| `dimensions`         | `{ width: number; height: number }`                         | The dimensions of the screen.                        |                                                                                                               |
+| State              | Type                                                        | Description                                                                                                                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isPlaying`        | `boolean`                                                   | Whether the video is playing.                                                                                                                                                                                                                                                    |
+| `duration`         | `number`                                                    | The duration of the video in seconds.                                                                                                                                                                                                                                            |
+| `buffering`        | `boolean`                                                   | Whether the video is buffering.                                                                                                                                                                                                                                                  |
+| `ended`            | `boolean`                                                   | Whether the video has played to its end. Cleared when it plays again or the source changes.                                                                                                                                                                                      |
+| `muted`            | `boolean`                                                   | Whether the video is muted.                                                                                                                                                                                                                                                      |
+| `volume`           | `number`                                                    | The volume of the video.                                                                                                                                                                                                                                                         |
+| `playbackRate`     | `number`                                                    | The playback rate of the video.                                                                                                                                                                                                                                                  |
+| `fullscreen`       | `boolean`                                                   | Whether the video is in fullscreen mode.                                                                                                                                                                                                                                         |
+| `pictureInPicture` | `boolean`                                                   | Whether the video is playing in picture-in-picture.                                                                                                                                                                                                                              |
+| `error`            | `string \| null`                                            | An error message, if any. Cleared when the source changes.                                                                                                                                                                                                                       |
+| `config`           | [`VideoPlayerConfig`](../types/video.mdx#videoplayerconfig) | The configuration for the video player.                                                                                                                                                                                                                                          |
+| `theme`            | [`Theme`](../types/theme.mdx)                               | The theme for the video player.                                                                                                                                                                                                                                                  |
+| `player`           | `VideoPlayer \| null`                                       | The player, an instance of react-native-video's `VideoPlayer` class (not the toolkit's component), for what the toolkit's hooks don't cover. `null` until `VideoPlayer` creates it. A new source gets a new player, so set properties such as `loop` in `VideoPlayer`'s `setup`. |
+| `controlsVisible`  | `boolean`                                                   | Whether the controls are currently visible. `true` at first.                                                                                                                                                                                                                     |
+| `videoLayout`      | `LayoutRectangle`                                           | The layout of the video component.                                                                                                                                                                                                                                               |
+| `dimensions`       | `{ width: number; height: number }`                         | The window's size, kept up to date as it changes.                                                                                                                                                                                                                                |
+
+The playback position (`currentTime` and `playableDuration`) isn't part of the state. Read it with [`useProgress()`](../hooks/media-hooks#useprogress): it changes on every progress event, and keeping it out of the state means only the components that call `useProgress()` re-render.
 
 ## Actions
 
 The `VideoProvider` handles the following actions:
 
-| Action                  | Payload                                                           | Description                                       |                                         |
-| ----------------------- | ----------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------- |
-| `INITIALIZE`            | `{ theme?: Partial<Theme>; config?: Partial<VideoPlayerConfig> }` | Initializes the provider with a theme and config. |                                         |
-| `SET_THEME`             | `Partial<Theme>`                                                  | Sets the theme.                                   |                                         |
-| `SET_CONTROLS_VISIBLE`  | `boolean`                                                         | Sets the visible state of the controls.           |                                         |
-| `SET_VIDEO_REF`         | `React.RefObject<any>`                                            | Sets a ref to the video component.                |                                         |
-| `SHOW_CONTROLS`         |                                                                   | Shows the controls.                               |                                         |
-| `HIDE_CONTROLS`         |                                                                   | Hides the controls.                               |                                         |
-| `SEEK`                  | `number`                                                          | Seeks the video to a specific time.               |                                         |
-| `TOGGLE_PLAY_PAUSE`     |                                                                   | Toggles the play/pause state of the video.        |                                         |
-| `SET_VOLUME`            | `number`                                                          | Sets the volume of the video.                     |                                         |
-| `TOGGLE_MUTE`           |                                                                   | Toggles the mute state of the video.              |                                         |
-| `TOGGLE_FULLSCREEN`     |                                                                   | Toggles the fullscreen mode.                      |                                         |
-| `SET_PLAYING`           | `boolean`                                                         | Sets the playing state of the video.              |                                         |
-| `SET_CURRENT_TIME`      | `number`                                                          | Sets the current time of the video.               |                                         |
-| `SET_PLAYABLE_DURATION` | `number`                                                          | Sets the playable duration of the video.          |                                         |
-| `SET_DURATION`          | `number`                                                          | Sets the duration of the video.                   |                                         |
-| `SET_BUFFERING`         | `boolean`                                                         | Sets the buffering state of the video.            |                                         |
-| `SET_ERROR`             | `string    `                                                      | `null`                                            | Sets an error message.                  |
-| `SET_HIDE_TIMEOUT`      | `NodeJS.Timeout  `                                                | `null`                                            | Sets a timeout for hiding the controls. |
-| `SET_VIDEO_LAYOUT`      | `LayoutRectangle`                                                 | Sets the layout of the video component.           |                                         |
-| `SET_DIMENSIONS`        | `{ width: number; height: number }`                               | Sets the dimensions of the screen.                |                                         |
+| Action                 | Payload                                                           | Description                                                                                                                 |
+| ---------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `INITIALIZE`           | `{ theme?: ThemeOverrides; config?: Partial<VideoPlayerConfig> }` | Initializes the provider with a theme and config.                                                                           |
+| `SET_CONTROLS_VISIBLE` | `boolean`                                                         | Sets the visible state of the controls, without the auto-hide timer or the `onShowControls` and `onHideControls` callbacks. |
+| `TOGGLE_PLAY_PAUSE`    |                                                                   | Toggles the play/pause state of the video.                                                                                  |
+| `SET_VOLUME`           | `number`                                                          | Sets the volume of the video.                                                                                               |
+| `TOGGLE_MUTE`          |                                                                   | Toggles the mute state of the video.                                                                                        |
+| `SET_PLAYING`          | `boolean`                                                         | Sets the playing state of the video.                                                                                        |
+| `SET_DURATION`         | `number`                                                          | Sets the duration of the video.                                                                                             |
+| `SET_BUFFERING`        | `boolean`                                                         | Sets the buffering state of the video.                                                                                      |
+| `SET_ERROR`            | `string \| null`                                                  | Sets an error message.                                                                                                      |
+| `SET_VIDEO_LAYOUT`     | `LayoutRectangle`                                                 | Sets the layout of the video component.                                                                                     |
+| `SET_DIMENSIONS`       | `{ width: number; height: number }`                               | Sets the window's size. The provider follows the window itself.                                                             |
+
+<Callout type="warn">
+  To show or hide the controls, use [`useControlsVisibility()`](../hooks/media-hooks#usecontrolsvisibility). A
+  `SET_CONTROLS_VISIBLE` you dispatch yourself doesn't start the auto-hide timer, so controls shown during playback stay
+  up, and it doesn't call `onShowControls` or `onHideControls`.
+</Callout>
 
 ## useVideo
 
-The `useVideo` hook provides access to the video state and dispatch function.
-
-### Returns
-
-| Value      | Type                     | Description            |
-| ---------- | ------------------------ | ---------------------- |
-| `state`    | `VideoProviderState`     | The video state.       |
-| `dispatch` | `React.Dispatch<Action>` | The dispatch function. |
+Read the state and dispatch actions with [`useVideo()`](../hooks/provider-hooks#usevideo), or subscribe to one part of the state with [`useVideoSelector()`](../hooks/provider-hooks#usevideoselector).

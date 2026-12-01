@@ -1,24 +1,34 @@
 import { useMemo, useRef, useCallback, useEffect, useState } from 'react';
 import {
-  Gesture,
-  type GestureStateChangeEvent,
+  useLongPressGesture as useGestureLongPress,
   type GestureTouchEvent,
-  type LongPressGestureHandlerEventPayload,
+  type LongPressGestureConfig,
+  type LongPressGestureEvent,
 } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { UseLongPressGestureProps } from '../../types';
-import { usePlaybackRate } from '../media';
+import { useVideoStore } from '../../providers/VideoProvider';
+import { usePlayerCommands } from '../../providers/PlayerCommands';
+import { BOOSTED_RATE } from './tap';
 
 /**
  * A hook for handling long press gestures to temporarily increase playback rate.
  *
  * @returns An object with the following properties:
  * - `longPressGesture`: The gesture handler for long presses.
+ * - `isPlaybackRateIncreased`: Whether a long press is holding playback at the boosted rate.
  */
-export const useLongPressGesture = ({ onLongPressStart, onLongPressEnd }: UseLongPressGestureProps) => {
-  const { setPlaybackRate } = usePlaybackRate();
+export const useLongPressGesture = ({
+  onLongPressStart,
+  onLongPressEnd,
+  enabled = true,
+}: UseLongPressGestureProps = {}) => {
+  const { setRate } = usePlayerCommands();
+  const store = useVideoStore();
   const longPressGestureStarted = useRef(false);
-  const [isPlaybackRateIncreased, setIsPlaybackRateIncreased] = useState(false); // use this for any ui changes
+  // The rate picked before the 2x boost, so releasing goes back to it rather than to 1x
+  const rateBeforeBoost = useRef(1);
+  const [isPlaybackRateIncreased, setIsPlaybackRateIncreased] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -38,43 +48,47 @@ export const useLongPressGesture = ({ onLongPressStart, onLongPressEnd }: UseLon
 
       timeoutRef.current = setTimeout(() => {
         longPressGestureStarted.current = true;
+        rateBeforeBoost.current = store.getState().playbackRate;
         setIsPlaybackRateIncreased(true);
         onLongPressStart?.(event);
-        setPlaybackRate(2);
+        setRate(BOOSTED_RATE);
       }, 2000);
     },
-    [onLongPressStart, setPlaybackRate]
+    [onLongPressStart, setRate, store]
   );
 
   const endLongPress = useCallback(
-    (event: GestureStateChangeEvent<LongPressGestureHandlerEventPayload>) => {
+    (event: LongPressGestureEvent) => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
         timeoutRef.current = null;
       }
       if (longPressGestureStarted.current) {
-        setPlaybackRate(1);
+        setRate(rateBeforeBoost.current);
         onLongPressEnd?.(event);
         longPressGestureStarted.current = false;
         setIsPlaybackRateIncreased(false);
       }
     },
-    [onLongPressEnd, setPlaybackRate]
+    [onLongPressEnd, setRate]
   );
 
-  const longPressGesture = useMemo(
-    () =>
-      Gesture.LongPress()
-        .onTouchesDown((event) => {
-          'worklet';
-          scheduleOnRN(startLongPress, event);
-        })
-        .onFinalize((event) => {
-          'worklet';
-          scheduleOnRN(endLongPress, event);
-        }),
-    [startLongPress, endLongPress]
+  // Memoized: Gesture Handler sends the config to the native side whenever the object changes
+  const config = useMemo<LongPressGestureConfig>(
+    () => ({
+      enabled,
+      onTouchesDown: (event) => {
+        'worklet';
+        scheduleOnRN(startLongPress, event);
+      },
+      onFinalize: (event) => {
+        'worklet';
+        scheduleOnRN(endLongPress, event);
+      },
+    }),
+    [enabled, startLongPress, endLongPress]
   );
+  const longPressGesture = useGestureLongPress(config);
 
   return { longPressGesture, isPlaybackRateIncreased };
 };

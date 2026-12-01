@@ -8,7 +8,8 @@ description: Handle single-tap, double-tap, and pan gestures for video player in
 
 - **Single Tap**: Toggle controls visibility
 - **Double Tap**: Seek forward/backward with visual feedback
-- **Pan Gestures**: Volume and brightness control through vertical swipes
+- **Pan Gestures**: Vertical pans and swipes call your `gestureProps` pan handlers
+- **Long Press**: Plays at 2x until released
 - **Smart Composition**: Automatically combines gestures based on enabled features
 - **Visual Feedback**: Animated ripple effects and seek time indicators
 
@@ -21,7 +22,7 @@ description: Handle single-tap, double-tap, and pan gestures for video player in
 
 </Callout>
 
-When making a true custome player from scratch, you can use `GestureHandler` to wrap [`VideoSurface`](./components/core/video-surface.mdx) and your custom controls.
+When making a true custom player from scratch, you can use `GestureHandler` to wrap [`VideoSurface`](./components/core/video-surface.mdx) and your custom controls. Such a player leaves out the fullscreen exits and web fullscreen unless you add them: see [Players without `VideoPlayer`](./components/core/video-surface#players-without-videoplayer).
 
 ---
 
@@ -33,66 +34,6 @@ For detailed information on available props and examples, refer to the [Props](#
 
 ---
 
-## Internal Integration (In VideoPlayer)
-
-```tsx
-const VideoPlayerComponent = ({
-  source,
-  children,
-  containerStyle,
-  viewProps,
-  events,
-  gestureProps,
-}: VideoPlayerProps) => {
-  // this is the root of all the things :)
-  const { state } = useVideo();
-
-  // For web fullscreen, we need to adjust overflow to ensure controls are visible
-  const innerViewStyle = useMemo(() => {
-    const baseStyle = {
-      overflow: 'hidden' as const,
-    };
-
-    if (Platform.OS === 'web') {
-      return {
-        ...baseStyle,
-        flex: 1,
-        position: 'relative' as const,
-        ...(state.fullscreen && { overflow: 'visible' as const }),
-      };
-    }
-
-    return baseStyle;
-  }, [state.fullscreen]);
-
-  return (
-    <View
-      {...(Platform.OS === 'web' && { 'data-videotoolkit': 'container' })}
-      style={[
-        {
-          position: 'relative',
-          height: state.fullscreen ? state.videoLayout.width : state.videoLayout.height,
-          ...(Platform.OS === 'web' && {
-            width: '100%',
-            height: '100%',
-            overflow: 'hidden',
-          }),
-        },
-        containerStyle,
-      ]}>
-      <GestureHandler {...gestureProps}>
-        <View style={innerViewStyle}>
-          <VideoSurface source={source} viewProps={viewProps} events={events} />
-          {children}
-        </View>
-      </GestureHandler>
-    </View>
-  );
-};
-```
-
----
-
 ## Props
 
 These props are passed through the [`gestureProps`](./types/gestures.mdx#gesturehandlerprops) prop on `VideoPlayer`:
@@ -100,12 +41,12 @@ These props are passed through the [`gestureProps`](./types/gestures.mdx#gesture
 <Callout type="info">
 **Gesture Composition**
 
-The `GestureHandler` automatically composes gestures based on your app's configuration:
+The `GestureHandler` composes its gestures with `useExclusiveGestures(doubleTap, singleTap, pan, longPress)`, in order of priority: each waits for the ones before it to fail. Your app's configuration turns them on and off:
 
-- **All Enabled**: `Gesture.Exclusive(doubleTap, singleTap, pan,longPress)`
-- **Double-tap Only**: `Gesture.Exclusive(doubleTap, singleTap,longPress)`
-- **Pan Only**: `Gesture.Exclusive(pan, singleTap, longPress)`
-- **Single-tap Only**: `singleTap`
+- **All Enabled**: double tap, single tap, pan and long press
+- **Double-tap Only**: double tap, single tap and long press
+- **Pan Only**: pan, single tap and long press
+- **Single-tap Only**: single tap
 
 Enable/disable gestures via the `VideoProvider` config: `enableDoubleTapGestures` and `enablePanGestures`.
 
@@ -214,11 +155,11 @@ Provides animated ripple effects on the left and right sides of the screen durin
 ## Notes
 
 - **Underlying Component**: `GestureHandler` is automatically integrated into `VideoPlayer` - use `gestureProps` instead of wrapping manually
-- **Performance**: The component uses `Gesture.Exclusive()` to prevent conflicts between gesture types
+- **Performance**: The component uses `useExclusiveGestures()` to prevent conflicts between gesture types
 - **Platform Support**: Works on iOS, Android, and Web (with react-native-gesture-handler web support)
 - **Customization**: For advanced customization, consider using the individual gesture hooks directly
 - **Screen Zones**: Double-tap gestures are divided into left (backward) and right (forward) screen halves
-- **Visual Feedback**: Ripple animations automatically adjust their height based on fullscreen mode (50% height in fullscreen, 100% in normal mode)
+- **Visual Feedback**: The ripple grows from where you tapped, inside an oval at that side of the player that covers its full height, inline and in fullscreen
 
 <Callout type="info">
 **Related Components**

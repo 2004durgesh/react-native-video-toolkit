@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme":"videotoolkit-example",
+    "scheme": "videotoolkit-example",
     "userInterfaceStyle": "light",
     "edgeToEdgeEnabled": true,
     "splash": {
@@ -15,7 +15,15 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "videotoolkit.example"
+      "bundleIdentifier": "videotoolkit.example",
+      "infoPlist": {
+        "UISupportedInterfaceOrientations": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ],
+        "UIViewControllerBasedStatusBarAppearance": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -29,8 +37,8 @@
     },
     "plugins": [
       "expo-router",
-       "react-native-orientation-director",
-       [
+      "react-native-orientation-director",
+      [
         "@react-native-tvos/config-tv",
         {
           "androidTVBanner": "./assets/images/icon-400x240.png",
@@ -46,18 +54,17 @@
         }
       ],
       [
-      "react-native-video",
-      {
-        "enableNotificationControls": true,
-        "enableAndroidPictureInPicture": true,
-        "androidExtensions": {
-          "useExoplayerRtsp": true,
-          "useExoplayerSmoothStreaming": true,
-          "useExoplayerHls": true,
-          "useExoplayerDash": true
+        "react-native-video",
+        {
+          "enableBackgroundAudio": true,
+          "enableAndroidPictureInPicture": true,
+          "androidExtensions": {
+            "useExoplayerHls": true,
+            "useExoplayerDash": true
+          }
         }
-      }
-    ]
+      ],
+      "expo-status-bar"
     ]
   }
 }

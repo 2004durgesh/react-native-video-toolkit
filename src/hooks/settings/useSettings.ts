@@ -1,7 +1,9 @@
-import type { AudioTrack, TextTrack, VideoTrack } from 'react-native-video';
+import type { AudioTrack, VideoTrack } from 'react-native-video';
+import type { SubtitleTrack } from '../../tracks/types';
 import { useSettingsContext } from '../../providers';
-import { useCallback } from 'react';
-import type { CustomVideoTrack } from '../../types';
+import { MenuOpenStateContext } from '../../providers/SettingsProvider';
+import { useCallback, useContext } from 'react';
+import type { CustomAudioTrack, CustomVideoTrack } from '../../types';
 
 /**
  * A hook for managing video settings like video track, audio tracks, text/subtitle tracks, and menu visibility.
@@ -23,42 +25,29 @@ import type { CustomVideoTrack } from '../../types';
  * - `openSettings`: A function to open the settings menu.
  * - `closeSettings`: A function to close the settings menu.
  * - `setSettingsMenuVisible`: A function to directly set the settings menu visibility.
+ *
+ * Inside a `Menu.Root`, the last four act on that menu instead, so the settings button opens the
+ * menu around it.
  */
 export const useSettings = () => {
   const { state, dispatch } = useSettingsContext();
+  const menu = useContext(MenuOpenStateContext);
 
-  /**
-   * Opens the settings menu.
-   */
-  const openSettings = useCallback(() => {
-    dispatch({ type: 'OPEN_SETTINGS_SHEET' });
-  }, [dispatch]);
-
-  /**
-   * Closes the settings menu.
-   */
-  const closeSettings = useCallback(() => {
-    dispatch({ type: 'CLOSE_SETTINGS_SHEET' });
-  }, [dispatch]);
-
-  /**
-   * Directly sets the settings menu visibility.
-   */
   const setSettingsMenuVisible = useCallback(
     (visible: boolean) => {
-      if (visible) {
-        dispatch({ type: 'OPEN_SETTINGS_SHEET' });
+      if (menu) {
+        menu.setOpen(visible);
       } else {
-        dispatch({ type: 'CLOSE_SETTINGS_SHEET' });
+        dispatch({ type: visible ? 'OPEN_SETTINGS_SHEET' : 'CLOSE_SETTINGS_SHEET' });
       }
     },
-    [dispatch]
+    [menu, dispatch]
   );
 
-  /**
-   * Sets the video videoTrack.
-   * @param newVideoTrack - The new video videoTrack (e.g., 'auto', '1080p', '720p').
-   */
+  const openSettings = useCallback(() => setSettingsMenuVisible(true), [setSettingsMenuVisible]);
+
+  const closeSettings = useCallback(() => setSettingsMenuVisible(false), [setSettingsMenuVisible]);
+
   const setVideoTrack = useCallback(
     (newVideoTrack: CustomVideoTrack | VideoTrack | null) => {
       dispatch({ type: 'SET_VIDEO_TRACK', payload: newVideoTrack });
@@ -66,10 +55,6 @@ export const useSettings = () => {
     [dispatch]
   );
 
-  /**
-   * Sets the available video tracks list.
-   * @param videoTracks - An array of available video tracks.
-   */
   const setAvailableVideoTracks = useCallback(
     (videoTracks: (CustomVideoTrack | VideoTrack)[]) => {
       dispatch({ type: 'SET_AVAILABLE_VIDEO_TRACKS', payload: videoTracks });
@@ -77,45 +62,29 @@ export const useSettings = () => {
     [dispatch]
   );
 
-  /**
-   * Sets the audio track.
-   * @param newAudioTrack - The new audio track (e.g., 'english', 'spanish').
-   */
   const setAudioTrack = useCallback(
-    (newAudioTrack: AudioTrack | null) => {
+    (newAudioTrack: AudioTrack | CustomAudioTrack | null) => {
       dispatch({ type: 'SET_AUDIO_TRACK', payload: newAudioTrack });
     },
     [dispatch]
   );
 
-  /**
-   * Sets the available audio tracks list.
-   * @param audioTracks - An array of available audio tracks.
-   */
   const setAvailableAudioTracks = useCallback(
-    (audioTracks: AudioTrack[]) => {
+    (audioTracks: (AudioTrack | CustomAudioTrack)[]) => {
       dispatch({ type: 'SET_AVAILABLE_AUDIO_TRACKS', payload: audioTracks });
     },
     [dispatch]
   );
 
-  /**
-   * Sets the available text/subtitle tracks list.
-   * @param textTracks - An array of available text tracks.
-   */
   const setAvailableTextTracks = useCallback(
-    (textTracks: TextTrack[]) => {
+    (textTracks: SubtitleTrack[]) => {
       dispatch({ type: 'SET_AVAILABLE_TEXT_TRACKS', payload: textTracks });
     },
     [dispatch]
   );
 
-  /**
-   * Sets the text track.
-   * @param newTextTrack - The new text track (e.g., 'off', 'english', 'french').
-   */
   const setTextTrack = useCallback(
-    (newTextTrack: TextTrack | null) => {
+    (newTextTrack: SubtitleTrack | null) => {
       dispatch({ type: 'SET_TEXT_TRACK', payload: newTextTrack });
     },
     [dispatch]
@@ -134,7 +103,7 @@ export const useSettings = () => {
     textTracks: state.textTracks,
     setTextTrack,
     setAvailableTextTracks,
-    isSettingsMenuVisible: state.isSettingsMenuVisible,
+    isSettingsMenuVisible: menu ? menu.open : state.isSettingsMenuVisible,
     openSettings,
     closeSettings,
     setSettingsMenuVisible,

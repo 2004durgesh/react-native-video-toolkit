@@ -1,38 +1,34 @@
 /// <reference lib="dom" />
-/**
- * @file NativeVideoToolkit.web.ts
- * @description This file provides a web implementation of the NativeVideoToolkit module.
- * For web, we use CSS-based fullscreen instead of browser fullscreen API to maintain
- * React Native Web compatibility and avoid black screen issues.
- */
+import { PLAYER_ID_PREFIX } from './fullscreen/playerId';
 
 export interface Spec {
   /**
-   * Enters fullscreen mode.
-   * @returns A promise that resolves to a boolean indicating whether the operation was successful.
+   * Puts `element`, the player around the caller's own video, in browser fullscreen. Without one, the
+   * first player on the page.
+   *
+   * @returns Whether the browser went fullscreen.
    */
-  enterFullscreen(): Promise<boolean>;
+  enterFullscreen(element?: Element | null): Promise<boolean>;
   /**
-   * Exits fullscreen mode.
-   * @returns A promise that resolves to a boolean indicating whether the operation was successful.
+   * Leaves browser fullscreen, if the page is in it.
+   *
+   * @returns `false` when the browser can't leave it.
    */
   exitFullscreen(): Promise<boolean>;
-  /**
-   * Checks if the application is currently in fullscreen mode.
-   * @returns A promise that resolves to a boolean indicating whether the application is in fullscreen mode.
-   */
   isFullscreen(): Promise<boolean>;
+  /**
+   * Whether the browser supports picture-in-picture for video elements
+   * (`document.pictureInPictureEnabled`). Synchronous, so it can be used while rendering.
+   */
+  isPictureInPictureSupported(): boolean;
 }
 
 export const NativeVideoToolkit: Spec = {
-  /**
-   * Request fullscreen on the #video-player element.
-   */
-  enterFullscreen: async (): Promise<boolean> => {
+  enterFullscreen: async (element?: Element | null): Promise<boolean> => {
     try {
-      const videoSurface = document.getElementById('video-player');
+      const videoSurface = element ?? document.querySelector(`[id^="${PLAYER_ID_PREFIX}"]`);
       if (!videoSurface) {
-        console.error("No element found with id 'video-player'");
+        console.error('No video player element found');
         return false;
       }
 
@@ -53,9 +49,6 @@ export const NativeVideoToolkit: Spec = {
     }
   },
 
-  /**
-   * Exit fullscreen mode if active.
-   */
   exitFullscreen: async (): Promise<boolean> => {
     try {
       if (document.fullscreenElement) {
@@ -77,9 +70,6 @@ export const NativeVideoToolkit: Spec = {
     }
   },
 
-  /**
-   * Check if currently in fullscreen mode.
-   */
   isFullscreen: async (): Promise<boolean> => {
     try {
       return !!(
@@ -91,6 +81,10 @@ export const NativeVideoToolkit: Spec = {
       console.error('Error checking fullscreen state:', err);
       return false;
     }
+  },
+
+  isPictureInPictureSupported: (): boolean => {
+    return typeof document !== 'undefined' && !!document.pictureInPictureEnabled;
   },
 };
 

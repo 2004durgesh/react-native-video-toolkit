@@ -3,9 +3,11 @@ title: 'Media Hooks'
 description: Hooks for managing media state, buffering, playback controls, and video properties.
 ---
 
+import { Callout } from 'fumadocs-ui/components/callout';
+
 ## `useBuffering()`
 
-A hook to check and control the video's buffering state.
+A hook to check whether the video is buffering.
 
 ### Usage
 
@@ -23,16 +25,14 @@ export const MyComponent = () => {
 ```tsx
 interface UseBufferingReturn {
   buffering: boolean;
-  setBuffering: (isBuffering: boolean) => void;
 }
 ```
 
 ### Returns
 
-| Value          | Type                             | Description                                                                                                                                          |
-| -------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `buffering`    | `boolean`                        | A boolean indicating whether the video is currently buffering (`true`) or not (`false`).                                                             |
-| `setBuffering` | `(isBuffering: boolean) => void` | A function that allows you to manually set the buffering state. This is primarily used internally but can be useful for custom buffering indicators. |
+| Value       | Type      | Description                                                                              |
+| ----------- | --------- | ---------------------------------------------------------------------------------------- |
+| `buffering` | `boolean` | A boolean indicating whether the video is currently buffering (`true`) or not (`false`). |
 
 [`<VideoPlayer.LoadingSpinner />`](../components/display/loading-spinner.mdx) uses this hook to display a loading spinner when the video is buffering.
 
@@ -57,6 +57,8 @@ export default MyBufferingIndicator;
 ## `useControlsVisibility()`
 
 A hook for managing the visibility of the video player controls, including functions to show, hide, or toggle them.
+
+The functions are stable and shared by every caller: a `VideoProvider` runs one auto-hide timer, and showing controls that are already visible doesn't re-render anything.
 
 ### Usage
 
@@ -115,6 +117,8 @@ export default MyCustomControl;
 
 A hook for managing the video player's fullscreen mode.
 
+With `enableScreenRotation` (the default), entering fullscreen locks the screen to landscape. Exiting returns phones to portrait and lets tablets and foldables rotate freely again. On web it fullscreens the player that called it, so a page can have several.
+
 ### Usage
 
 ```tsx
@@ -147,28 +151,66 @@ interface UseFullscreenReturn {
 | `exitFullscreen`   | `() => Promise<void>` | A function that exits fullscreen mode. No-op if not in fullscreen. Handles screen orientation unlocking automatically.                                       |
 
 [`<VideoPlayer.FullscreenButton />`](../components/controls/fullscreen-button.mdx) uses this hook to provide a button for toggling fullscreen mode.
-Handles tap gestures for toggling fullscreen mode.
-
-<Callout type="warn">
-  This hooks calls the useOrientation hook internally to manage screen orientation when entering/exiting fullscreen
-  mode. If you are also using the useOrientation hook in your component, ensure that both hooks are configured
-  consistently to avoid conflicts.
-</Callout>
 
 ### Example
 
 ```tsx
-import { useFullscreen } from 'react-native-video-toolkit';
+import { BaseIconButton, Maximize, Minimize, useFullscreen } from 'react-native-video-toolkit';
 import React from 'react';
 
 const MyFullscreenButton = () => {
   const { fullscreen, toggleFullscreen } = useFullscreen();
 
-  return <BaseIconButton IconComponent={FullscreenIcon} onTap={toggleFullscreen} />;
+  return <BaseIconButton IconComponent={fullscreen ? Minimize : Maximize} onTap={toggleFullscreen} />;
 };
 
 export default MyFullscreenButton;
 ```
+
+## `usePictureInPicture()`
+
+A hook for moving the video into a floating picture-in-picture window and back.
+
+### Usage
+
+```tsx
+import { usePictureInPicture } from 'react-native-video-toolkit';
+
+export const MyComponent = () => {
+  const { pictureInPicture, togglePictureInPicture, enterPictureInPicture, exitPictureInPicture } =
+    usePictureInPicture();
+  // ...
+};
+```
+
+### Return Type
+
+```tsx
+interface UsePictureInPictureReturn {
+  pictureInPicture: boolean;
+  supported: boolean;
+  enterPictureInPicture: () => void;
+  exitPictureInPicture: () => void;
+  togglePictureInPicture: () => void;
+}
+```
+
+### Returns
+
+| Value                    | Type         | Description                                                                                                                                           |
+| ------------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pictureInPicture`       | `boolean`    | Whether the video is playing in picture-in-picture. Also updates when the user closes the window.                                                     |
+| `enterPictureInPicture`  | `() => void` | Moves the video into a floating picture-in-picture window.                                                                                            |
+| `exitPictureInPicture`   | `() => void` | Brings the video back from picture-in-picture.                                                                                                        |
+| `togglePictureInPicture` | `() => void` | Enters or exits picture-in-picture.                                                                                                                   |
+| `supported`              | `boolean`    | Whether picture-in-picture can work on this device and in this app; see [`isPictureInPictureSupported`](../utils/common#ispictureinpicturesupported). |
+
+[`<VideoPlayer.PictureInPictureButton />`](../components/controls/picture-in-picture-button) uses this hook.
+
+<Callout type="warn">
+  Picture-in-picture needs native setup (the `audio` background mode on iOS, `supportsPictureInPicture` on Android); see
+  the [button's setup section](../components/controls/picture-in-picture-button#setup).
+</Callout>
 
 ## `usePlayback()`
 
@@ -190,6 +232,7 @@ export const MyComponent = () => {
 ```tsx
 interface UsePlaybackReturn {
   isPlaying: boolean;
+  ended: boolean;
   togglePlayPause: () => void;
   setPlaying: (isPlaying: boolean) => void;
 }
@@ -197,25 +240,26 @@ interface UsePlaybackReturn {
 
 ### Returns
 
-| Value             | Type                           | Description                                                          |
-| ----------------- | ------------------------------ | -------------------------------------------------------------------- |
-| `isPlaying`       | `boolean`                      | A boolean indicating whether the video is currently playing.         |
-| `togglePlayPause` | `() => void`                   | A function that toggles the video between playing and paused states. |
-| `setPlaying`      | `(isPlaying: boolean) => void` | A function that directly sets the playing state of the video.        |
+| Value             | Type                           | Description                                                                          |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| `isPlaying`       | `boolean`                      | A boolean indicating whether the video is currently playing.                         |
+| `ended`           | `boolean`                      | Whether playback reached the end. Cleared when it plays again or a new source loads. |
+| `togglePlayPause` | `() => void`                   | A function that toggles the video between playing and paused states.                 |
+| `setPlaying`      | `(isPlaying: boolean) => void` | A function that directly sets the playing state of the video.                        |
 
-[`<VideoPlayer.PlayPauseButton />`](../components/controls/play-button.mdx) uses this hook to provide a button for toggling playback. Handles tap
+[`<VideoPlayer.PlayButton />`](../components/controls/play-button.mdx) uses this hook to provide a button for toggling playback. Handles tap
 gestures for toggling play/pause state.
 
 ### Example
 
 ```tsx
-import { usePlayback } from 'react-native-video-toolkit';
+import { BaseIconButton, Pause, Play, usePlayback } from 'react-native-video-toolkit';
 import React from 'react';
 
 const MyPlayPauseButton = () => {
   const { isPlaying, togglePlayPause } = usePlayback();
 
-  return <BaseIconButton IconComponent={PlayPauseIcon} onTap={togglePlayPause} />;
+  return <BaseIconButton IconComponent={isPlaying ? Pause : Play} onTap={togglePlayPause} />;
 };
 
 export default MyPlayPauseButton;
@@ -271,6 +315,8 @@ export default MyPlaybackRateButton;
 
 A hook for accessing and controlling the video's current playback time and duration.
 
+It's the way to read the playback position, which isn't in `useVideo().state`. The position changes on every progress event (`config.progressUpdateInterval`, 250 ms by default), so only the components that call `useProgress()` re-render with it.
+
 ### Usage
 
 ```tsx
@@ -290,23 +336,17 @@ interface UseProgressReturn {
   duration: number;
   playableDuration: number;
   seek: (time: number) => void;
-  setCurrentTime: (time: number) => void;
-  setDuration: (duration: number) => void;
-  setPlayableDuration: (playableDuration: number) => void;
 }
 ```
 
 ### Returns
 
-| Value                 | Type                                 | Description                                                                           |
-| --------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `currentTime`         | `number`                             | The current playback time of the video in seconds.                                    |
-| `playableDuration`    | `number`                             | The playable duration of the video in seconds.                                        |
-| `duration`            | `number`                             | The total duration of the video in seconds.                                           |
-| `seek`                | `(time: number) => void`             | A function that seeks the video to a specific time in seconds.                        |
-| `setCurrentTime`      | `(time: number) => void`             | A function that manually sets the current time state. Primarily used internally.      |
-| `setPlayableDuration` | `(playableDuration: number) => void` | A function that manually sets the playable duration state. Primarily used internally. |
-| `setDuration`         | `(duration: number) => void`         | A function that manually sets the duration state. Primarily used internally.          |
+| Value              | Type                     | Description                                                    |
+| ------------------ | ------------------------ | -------------------------------------------------------------- |
+| `currentTime`      | `number`                 | The current playback time of the video in seconds.             |
+| `playableDuration` | `number`                 | The playable duration of the video in seconds.                 |
+| `duration`         | `number`                 | The total duration of the video in seconds.                    |
+| `seek`             | `(time: number) => void` | A function that seeks the video to a specific time in seconds. |
 
 - [`<VideoPlayer.ProgressBar />`](../components/controls/progress-bar.mdx) uses this hook to display and
   control video progress.
@@ -335,7 +375,7 @@ const MyProgressBar = () => {
       <Text>
         {formatTime(currentTime)} / {formatTime(duration)}
       </Text>
-      <Slider minimumValue={0} maximumValue={1} value={currentTime} onSlidingComplete={seek} />
+      <Slider minimumValue={0} maximumValue={duration} value={currentTime} onSlidingComplete={seek} />
     </View>
   );
 };
@@ -383,9 +423,9 @@ interface UseVolumeReturn {
 ### Example
 
 ```tsx
-import { useVolume } from 'react-native-video-toolkit';
-import Slider from '@react-native-community/slider'; // Example slider component
-import { View } from 'react-native'; // Assuming View is from react-native
+import { BaseIconButton, VolumeOff, VolumeUp, useVolume } from 'react-native-video-toolkit';
+import Slider from '@react-native-community/slider';
+import { View } from 'react-native';
 import React from 'react';
 
 const MyVolumeControl = () => {
@@ -393,117 +433,11 @@ const MyVolumeControl = () => {
 
   return (
     <View>
-      <BaseIconButton IconComponent={MuteIcon} onTap={toggleMute} />;
+      <BaseIconButton IconComponent={muted ? VolumeOff : VolumeUp} onTap={toggleMute} />
       <Slider minimumValue={0} maximumValue={1} value={volume} onSlidingComplete={setVolume} disabled={muted} />
     </View>
   );
 };
 
 export default MyVolumeControl;
-```
-
-## `useOrientation()`
-
-A comprehensive hook for handling device orientation and rotation logic.
-
-### Usage
-
-```tsx
-import { useOrientation } from 'react-native-video-toolkit';
-
-export const MyComponent = () => {
-  const orientation = useOrientation();
-
-  return (
-    <View>
-      <Text>Device Type: {orientation.deviceType}</Text>
-      <Text>Should Auto Rotate: {orientation.shouldAutoRotate ? 'Yes' : 'No'}</Text>
-    </View>
-  );
-};
-```
-
-### Parameters
-
-| Parameter      | Type             | Default     | Description                                                          |
-| -------------- | ---------------- | ----------- | -------------------------------------------------------------------- |
-| `customConfig` | `RotationConfig` | `undefined` | Optional custom rotation configuration to override default behavior. |
-
-### Returns
-
-| Value                   | Type                        | Description                                                                                           |
-| ----------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `deviceType`            | `DeviceType`                | The detected type of the device (e.g., 'phone', 'tablet', 'tv', 'foldable').                          |
-| `platformCapabilities`  | `OrientationCapabilities`   | An object detailing the platform's capabilities regarding orientation control and fullscreen support. |
-| `shouldAutoRotate`      | `boolean`                   | Indicates if the device should automatically rotate based on content and configuration.               |
-| `isLandscapeOptimal`    | `boolean`                   | True if landscape orientation is considered optimal for the current content/device.                   |
-| `rotationConfig`        | `RotationConfig`            | The active rotation configuration, including any custom overrides.                                    |
-| `controlsConfig`        | `object`                    | Configuration related to video controls based on orientation.                                         |
-| `orientationLocked`     | `boolean`                   | True if the device's orientation is currently locked.                                                 |
-| `lockToLandscape`       | `() => Promise<boolean>`    | Asynchronously locks the device orientation to landscape. Returns true on success.                    |
-| `lockToPortrait`        | `() => Promise<boolean>`    | Asynchronously locks the device orientation to portrait. Returns true on success.                     |
-| `unlockOrientation`     | `() => Promise<boolean>`    | Asynchronously unlocks the device orientation. Returns true on success.                               |
-| `getFullscreenStrategy` | `() => OrientationStrategy` | Returns an object describing the optimal orientation strategy for fullscreen mode.                    |
-| `handleEnterFullscreen` | `() => Promise<void>`       | Handles orientation changes specifically for entering fullscreen mode.                                |
-| `handleExitFullscreen`  | `() => Promise<void>`       | Handles orientation changes specifically for exiting fullscreen mode.                                 |
-
-### Example
-
-```tsx
-import React, { useState } from 'react';
-import { View, Text, Button, StyleSheet } from 'react-native';
-import { useOrientation } from 'react-native-video-toolkit';
-
-const OrientationDemo = () => {
-  const orientation = useOrientation();
-  const [message, setMessage] = useState('');
-
-  const handleToggleLock = async () => {
-    if (orientation.orientationLocked) {
-      const success = await orientation.unlockOrientation();
-      setMessage(success ? 'Orientation unlocked.' : 'Failed to unlock orientation.');
-    } else {
-      const success = await orientation.lockToLandscape();
-      setMessage(success ? 'Orientation locked to landscape.' : 'Failed to lock to landscape.');
-    }
-  };
-
-  return (
-    <View style={styles.container}>
-      <Text style={styles.header}>Orientation Hook Demo</Text>
-      <Text>Device Type: {orientation.deviceType}</Text>
-      <Text>Orientation Locked: {orientation.orientationLocked ? 'Yes' : 'No'}</Text>
-      <Text>Should Auto Rotate: {orientation.shouldAutoRotate ? 'Yes' : 'No'}</Text>
-      <Text>Message: {message}</Text>
-
-      <View style={styles.buttonContainer}>
-        <Button
-          title={orientation.orientationLocked ? 'Unlock Orientation' : 'Lock to Landscape'}
-          onPress={handleToggleLock}
-        />
-      </View>
-    </View>
-  );
-};
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  header: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 10,
-  },
-  buttonContainer: {
-    flexDirection: 'row',
-    marginTop: 20,
-    gap: 10,
-  },
-});
-
-export default OrientationDemo;
 ```

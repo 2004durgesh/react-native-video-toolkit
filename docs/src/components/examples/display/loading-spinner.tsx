@@ -1,11 +1,12 @@
 'use client';
 import React from 'react';
-import { LoadingSpinner, useBuffering } from 'react-native-video-toolkit';
+import { LoadingSpinner, useVideo } from 'react-native-video-toolkit';
 import { Button } from '@/components/ui/button';
 import { View } from 'react-native';
 
 export const LoadingSpinnerExample = () => {
-  const { setBuffering } = useBuffering();
+  const { dispatch } = useVideo();
+  const setBuffering = (buffering: boolean) => dispatch({ type: 'SET_BUFFERING', payload: buffering });
 
   return (
     <>

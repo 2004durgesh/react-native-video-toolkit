@@ -1,37 +1,52 @@
-import type { TextTrack } from 'react-native-video';
-import { BaseIconButton } from '../common';
+import { useState } from 'react';
+import type { SubtitleTrack } from '../../tracks/types';
+import { IconControl, type IconControlProps } from '../common/IconControl';
 import { Subtitles, SubtitlesOff } from '../svgs';
 import { useSettings } from '../../hooks';
-import { useState, useEffect } from 'react';
+import { OFF_TEXT_TRACK, isOffTrack, isSameLanguage } from '../../tracks/selection';
+
+export type SubtitleToggleButtonProps = IconControlProps;
 
 /**
  * A button that toggles subtitles on and off.
  *
- * @returns {React.ReactElement} The subtitle toggle button component.
+ * @param {SubtitleToggleButtonProps} props - The props for the component.
+ * @returns {React.ReactElement | null} The button, or nothing when the source has no subtitles.
  */
-export const SubtitleToggleButton = () => {
+export const SubtitleToggleButton = (props: SubtitleToggleButtonProps): React.ReactElement | null => {
   const { textTrack, setTextTrack, textTracks } = useSettings();
-  const [lastSelectedTrack, setLastSelectedTrack] = useState<TextTrack | null>(null);
+  const [lastSelectedTrack, setLastSelectedTrack] = useState<SubtitleTrack | null>(null);
 
-  // `null` means subtitles are off.
-  const isOff = !textTrack;
-  const icon = isOff ? SubtitlesOff : Subtitles;
+  const isOff = isOffTrack(textTrack);
 
-  useEffect(() => {
-    if (textTrack) {
-      setLastSelectedTrack(textTrack);
-    }
-  }, [textTrack]);
+  // Remember the last track that was on, so turning subtitles back on restores it. Done during render:
+  // an effect would commit an extra render.
+  if (textTrack && !isOff && textTrack !== lastSelectedTrack) {
+    setLastSelectedTrack(textTrack);
+  }
+
+  // Nothing to turn on: a source without subtitles shows no toggle rather than a dead button
+  const hasSubtitles = textTracks.some((track) => !isOffTrack(track));
 
   const handleToggle = () => {
     if (isOff) {
-      setTextTrack(lastSelectedTrack ?? textTracks[0] ?? null);
+      const tracks = textTracks.filter((track) => !isOffTrack(track));
+      const remembered = lastSelectedTrack && tracks.find((track) => isSameLanguage(track, lastSelectedTrack));
+      const trackToUse = remembered ?? tracks[0] ?? null;
+      if (trackToUse) setTextTrack(trackToUse);
     } else {
-      setTextTrack(null);
+      setTextTrack(OFF_TEXT_TRACK);
     }
   };
 
-  return <BaseIconButton IconComponent={icon} onTap={handleToggle} />;
+  if (!hasSubtitles) return null;
+  return (
+    <IconControl
+      {...props}
+      part="subtitles-button"
+      icon={isOff ? SubtitlesOff : Subtitles}
+      label={isOff ? 'Show subtitles' : 'Hide subtitles'}
+      onTap={handleToggle}
+    />
+  );
 };
-
-export default SubtitleToggleButton;

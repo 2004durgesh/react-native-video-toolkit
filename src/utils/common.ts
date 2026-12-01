@@ -1,5 +1,3 @@
-import type { AudioTrack, VideoTrack, TextTrack } from 'react-native-video';
-
 export const combineHandlers =
   <T extends (...args: any[]) => void>(...handlers: (T | undefined)[]) =>
   (...args: Parameters<T>) => {
@@ -9,47 +7,6 @@ export const combineHandlers =
       }
     });
   };
-
-/**
- * Deduplicates video (quality) tracks:
- * - Groups by label, since react-native-video v7 exposes no resolution or bitrate per track.
- * - Keeps the first occurrence of each label.
- */
-export function dedupeVideoTracks<T extends VideoTrack>(tracks?: T[]): T[] {
-  const seen = new Set<string>();
-  const result: T[] = [];
-
-  for (const track of tracks ?? []) {
-    if (!seen.has(track.label)) {
-      seen.add(track.label);
-      result.push(track);
-    }
-  }
-
-  return result;
-}
-
-/**
- * Deduplicates audio/text tracks:
- * - Groups by language and label.
- * - Keeps the first occurrence of each group.
- * - Keeps tracks without a language (external subtitles may omit it).
- */
-export function dedupeLanguageTracks<T extends AudioTrack | TextTrack>(tracks?: T[]): T[] {
-  const seen = new Set<string>();
-  const result: T[] = [];
-
-  for (const track of tracks ?? []) {
-    const signature = `${track.language ?? ''}|${track.label}`;
-
-    if (!seen.has(signature)) {
-      seen.add(signature);
-      result.push(track);
-    }
-  }
-
-  return result;
-}
 
 /**
  * Convert HEX + alpha to RGBA string
@@ -73,3 +30,9 @@ export function hexToRgba(hex: string, alpha: number): string {
 
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
+
+// Moved to their own modules; still exported from here for apps
+export { dedupeVideoTracks, dedupeLanguageTracks } from '../tracks/dedupe';
+export { languageDisplayName } from '../tracks/language';
+export { trackLabel } from '../tracks/labels';
+export { getFullscreenHeight } from '../fullscreen/height';

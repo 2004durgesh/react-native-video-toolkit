@@ -1,13 +1,13 @@
-import { useVideo } from '../../providers';
-import { useCallback } from 'react';
+import { useVideoSelector } from '../../providers';
+import { usePlayerCommands } from '../../providers/PlayerCommands';
 
 /**
  * Return type for the usePlaybackRate hook.
  */
 export interface UsePlaybackRateReturn {
-  /** The current playback rate of the video. */
+  /** The current playback speed, where 1 is normal speed. */
   playbackRate: number;
-  /** Sets the playback rate of the video. */
+  /** Sets the playback speed, for example `1.5`. */
   setPlaybackRate: (playbackRate: number) => void;
 }
 
@@ -19,21 +19,11 @@ export interface UsePlaybackRateReturn {
  * - `setPlaybackRate`: A function to set the playback rate of the video.
  */
 export const usePlaybackRate = (): UsePlaybackRateReturn => {
-  const { state, dispatch } = useVideo();
-
-  /**
-   * Sets the playback rate of the video.
-   * @param playbackRate - A number indicating the desired playback rate.
-   */
-  const setPlaybackRate = useCallback(
-    (playbackRate: number) => {
-      dispatch({ type: 'SET_PLAYBACK_RATE', payload: playbackRate });
-    },
-    [dispatch]
-  );
+  const playbackRate = useVideoSelector((state) => state.playbackRate);
+  const commands = usePlayerCommands();
 
   return {
-    playbackRate: state.playbackRate,
-    setPlaybackRate,
+    playbackRate,
+    setPlaybackRate: commands.setRate,
   };
 };

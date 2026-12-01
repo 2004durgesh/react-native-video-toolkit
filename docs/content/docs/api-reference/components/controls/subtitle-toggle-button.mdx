@@ -1,6 +1,6 @@
 ---
 title: SubtitleToggleButton
-description: A control component that toggles subtitles (captions) on and off.
+description: A control component that toggles subtitles on and off.
 ---
 
 import { SubtitleToggleButtonUsageExample } from '@/components/examples/controls/subtitle-toggle-button';
@@ -24,7 +24,12 @@ import { SubtitleToggleButtonUsageExample } from '@/components/examples/controls
 
 ## Props
 
-This component does not accept any props.
+| Prop     | Type                   | Required | Default                  | Description                                                              |
+| -------- | ---------------------- | -------- | ------------------------ | ------------------------------------------------------------------------ |
+| `size`   | `number`               | No       | –                        | Size of the icon.                                                        |
+| `color`  | `string`               | No       | Theme `iconNormal` color | Color of the icon.                                                       |
+| `style`  | `StyleProp<ViewStyle>` | No       | –                        | Custom styles for the button container.                                  |
+| `testID` | `string`               | No       | `video-subtitles-button` | Identifies the button in end-to-end tests. See [Testing](/docs/testing). |
 
 ---
 
@@ -64,8 +69,7 @@ const MyVideoPlayer = () => {
 
 - The button automatically manages subtitle state using `useSettings` hook.
 - When turned on, it resumes the last selected subtitle track, or the first available one.
-- Turning it off sets the text track to `null`.
-- If no subtitles are available, the button still renders but has no effect. Add subtitles with the source's
-  `externalSubtitles` (see [VideoPlayer](../video-player#with-subtitles)).
+- If no subtitles are available, the button will not be rendered. To add subtitle files, see
+  [Subtitles](/docs/subtitles#add-subtitle-files).
 
 </Callout>

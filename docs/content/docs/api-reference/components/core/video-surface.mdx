@@ -23,47 +23,36 @@ export function CustomSurfaceExample() {
 
 ## Props
 
-`VideoSurface` creates a react-native-video v7 player with `useVideoPlayer` and renders it in a `VideoView`.
+`VideoSurface` creates a react-native-video 7 player and renders it in a `VideoView`.
 
-| Prop                | Type                                      | Required | Default | Description                                                                                                           |
-| ------------------- | ----------------------------------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
-| `source`            | `VideoConfig \| VideoSource`              | Yes      | –       | A URL, a `require()`d asset, or a react-native-video `VideoConfig` (`uri`, `headers`, `drm`, `externalSubtitles`...). |
-| `style`             | `StyleProp<ViewStyle>`                    | No       | –       | Additional style applied to the `VideoView`.                                                                          |
-| `viewProps`         | `Partial<Omit<VideoViewProps, 'player'>>` | No       | –       | Props passed to react-native-video's `VideoView` (`resizeMode`, `pictureInPicture`, `surfaceType`...).                |
-| `events`            | `Partial<AllPlayerEvents>`                | No       | –       | Player event callbacks. They run after the toolkit's own handling of the same event.                                  |
-| `onLayout`          | `(event: LayoutChangeEvent) => void`      | No       | –       | Called on layout of the wrapper view.                                                                                 |
-| `customAudioTracks` | `AudioTrack[]`                            | No       | –       | Replaces the reported audio tracks when `config.useCustomAudioTracks` is `true` (web only).                           |
-| `customVideoTracks` | `CustomVideoTrack[]`                      | No       | –       | Replaces the reported quality tracks when `config.useCustomVideoTracks` is `true` (web only).                         |
+| Prop                | Type                                      | Required | Default         | Description                                                                                                            |
+| ------------------- | ----------------------------------------- | -------- | --------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `source`            | `VideoConfig \| VideoSource`              | Yes      | –               | A URL, a `require()`d file, or a react-native-video `VideoConfig` (`uri`, `headers`, `drm`, `externalSubtitles`...).   |
+| `style`             | `StyleProp<ViewStyle>`                    | No       | –               | Additional style applied to the `VideoView`.                                                                           |
+| `viewProps`         | `Partial<Omit<VideoViewProps, 'player'>>` | No       | –               | Props passed to react-native-video's `VideoView` (`resizeMode`, `poster`, `surfaceType`...).                           |
+| `events`            | `Partial<AllPlayerEvents>`                | No       | –               | Player event callbacks. They run after the toolkit's own handling of the same event.                                   |
+| `setup`             | `(player: VideoPlayer) => void`           | No       | –               | Sets up each new player, once per source, before it plays: `loop`, `playInBackground`, `mixAudioMode` and so on.       |
+| `onLayout`          | `(event: LayoutChangeEvent) => void`      | No       | –               | Called on layout of the surface's wrapper view.                                                                        |
+| `testID`            | `string`                                  | No       | `video-surface` | Identifies the surface in end-to-end tests. See [Testing](/docs/testing).                                              |
+| `customAudioTracks` | `CustomAudioTrack[]`                      | No       | –               | Audio tracks to list instead of the source's own. Passing them turns custom audio tracks on.                           |
+| `customVideoTracks` | `CustomVideoTrack[]`                      | No       | –               | Qualities to list instead of the source's own, each with a `label` to show. Passing them turns custom video tracks on. |
 
-By default the view uses `resizeMode="contain"`, `controls={false}` and, on Android, `surfaceType="texture"` so the
-video composes with the toolkit's overlays. Anything you pass in `viewProps` overrides these.
+The view uses `resizeMode="contain"`, no native controls and, on Android, `surfaceType="texture"` so the video composes with the toolkit's overlays. Anything you pass in `viewProps` overrides these.
 
 ---
 
 <Callout type="info">
 **Events**
 
-The toolkit listens to these player events and keeps the global store in sync. Your `events` callbacks run after it:
+These player events are **already handled internally** and connected to the global store:
 
-- **`onLoad`** → sets duration, clears buffering, reads the available tracks, and keeps the current selection if the new media has the same track (otherwise picks the active or first track).
-- **`onProgress`** → updates current time and buffered position
+- **`onLoad`** → sets duration, clears buffering, deduplicates tracks, and picks tracks: subtitles in the device's language, then the stream's default, then English, then the first track.
+- **`onProgress`** → updates current time
 - **`onBuffer`** → updates buffering state
-- **`onError`** → dispatches the error message into state
+- **`onError`** → dispatches an error message into state
 - **`onEnd`** → stops playback, seeks to `0`, and shows controls
-- **`onPlaybackRateChange`** → updates the playback rate
 
-Any other event in `events` (for example `onSeek` or `onVolumeChange`) is forwarded to your callback directly.
-
-</Callout>
-
----
-
-<Callout type="info">
-**The player**
-
-The player instance is shared through the store as `useVideo().state.player`, for example to seek with
-`player.seekTo(seconds)`. react-native-video recreates the player whenever `source` changes. Track selections are
-applied once the new media has loaded.
+You can pass your own handlers for these events too, in `events`. They run after the toolkit's and can't replace them, so your UI stays in sync. Any other event in `events`, such as `onSeek` or `onVolumeChange`, goes straight to your callback.
 
 </Callout>
 
@@ -75,8 +64,17 @@ applied once the new media has loaded.
 - Automatically adapts when `fullscreen` is toggled in the global store.
 - Uses a `16:9` aspect ratio by default in normal mode.
 - In fullscreen, expands to `Dimensions.get('window')`.
-- On web, react-native-video can't create a player during server-side rendering (e.g. Next.js), so `VideoSurface`
-  renders a black placeholder until it mounts in the browser.
+- Fullscreen is the toolkit's own, not `VideoView`'s native fullscreen, so the toolkit's controls show in it.
+- On web, react-native-video can't create a player during server-side rendering (for example in Next.js), so the player is created after the page mounts in the browser, with a black placeholder until then. It also waits for SRT subtitle files to be converted to WebVTT.
+
+</Callout>
+
+---
+
+<Callout type="info">
+**The player**
+
+A new source gets a new react-native-video player. Set its properties, such as `loop`, in `setup`, which runs for each one. The current player is also in the store as `state.player`: read it with `useVideoSelector((state) => state.player)`. It's `null` until `VideoSurface` creates it.
 
 </Callout>
 
@@ -88,3 +86,12 @@ applied once the new media has loaded.
 - Import it only if you want to **replace or deeply customize** the rendering of the video element (e.g., special resize modes, advanced performance tuning).
 
 </Callout>
+
+## Players without `VideoPlayer`
+
+A player built from `VideoSurface` and your own controls needs a `VideoProvider` above it, like any player. It also leaves out two things that `VideoPlayer` does:
+
+- **Leaving fullscreen with Esc or Android's back button.** Only `VideoPlayer` listens for them.
+- **Fullscreen on the web.** The browser fullscreens the element around `VideoPlayer`'s video, so without one it can't find the player.
+
+To keep both, build your layout inside `VideoPlayer` instead, and pass gesture handlers through its [`gestureProps`](../../../customization#gestures).

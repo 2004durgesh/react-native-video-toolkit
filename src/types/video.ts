@@ -1,27 +1,13 @@
-// import type { ReactVideoSource } from 'react-native-video';
-import type { VideoTrack } from 'react-native-video';
-
-// /**
-//  * Represents the source of the video to be played.
-//  */
-// export interface VideoSource extends ReactVideoSource {
-//   /**
-//    * The URI of the video. This can be a remote URL or a local file path.
-//    */
-//   uri: string;
-//   /**
-//    * The type of the video. For example, 'video/mp4'.
-//    */
-//   type?: string;
-//   /**
-//    * The headers to be sent with the request for the video.
-//    */
-//   headers?: Record<string, string>;
-// }
+import type { AudioTrack, VideoConfig, VideoSource, VideoTrack } from 'react-native-video';
 
 /**
- * Represents a custom video track with user-friendly properties.
- * Extends the base VideoTrack from react-native-video with additional fields.
+ * What `VideoPlayer` plays: a URL, a `require()`d file, or a react-native-video `VideoConfig`
+ * (headers, DRM, `externalSubtitles`, buffer settings...).
+ */
+export type VideoPlayerSource = VideoConfig | VideoSource;
+
+/**
+ * A video quality you list yourself, through `VideoPlayer`'s `customVideoTracks`.
  */
 export interface CustomVideoTrack extends Partial<VideoTrack> {
   /**
@@ -30,16 +16,23 @@ export interface CustomVideoTrack extends Partial<VideoTrack> {
    */
   label?: string;
   /**
-   * Optional URI for the specific quality stream.
-   * Useful for providing direct links to different quality renditions.
+   * A link to this quality's own stream. The toolkit doesn't read it: picking the track selects the
+   * player's rendition of the same `height`, if it has one. Keep it here if you switch `source`
+   * yourself when the viewer picks this track.
    */
   uri?: string;
   /**
-   * The height of the video track in pixels.
-   * Only used to build a fallback label (e.g. "720p") when `label` is not provided.
+   * The height of the video track in pixels: it selects the player's rendition of that height,
+   * carries the choice over to the next source, and labels the track (`720p`) without a `label`.
    */
   height?: number;
 }
+
+/**
+ * An audio track you list yourself, through `VideoPlayer`'s `customAudioTracks`. Picking it selects
+ * the player's track with the same `id`, or else the first in its `language`, or with its `label`.
+ */
+export type CustomAudioTrack = Partial<AudioTrack>;
 
 /**
  * Represents the state of the video player.
@@ -50,13 +43,9 @@ export interface VideoState {
    */
   isPlaying: boolean;
   /**
-   * The current time of the video in seconds.
+   * Whether playback reached the end of the source. Cleared when it plays again or a new source loads.
    */
-  currentTime: number;
-  /**
-   * The playable duration of the video in seconds.
-   */
-  playableDuration: number;
+  ended: boolean;
   /**
    * The duration of the video in seconds.
    */
@@ -74,13 +63,17 @@ export interface VideoState {
    */
   volume: number;
   /**
-   * The playback rate of the video.
+   * The playback speed, where 1 is normal speed.
    */
   playbackRate: number;
   /**
    * Whether the video is in fullscreen mode.
    */
   fullscreen: boolean;
+  /**
+   * Whether the video is playing in picture-in-picture.
+   */
+  pictureInPicture: boolean;
   /**
    * An error message, if any.
    */
@@ -92,51 +85,62 @@ export interface VideoState {
  */
 export interface VideoPlayerConfig {
   /**
-   * Whether to automatically hide the controls after a certain delay.
+   * Whether the controls hide by themselves `autoHideDelay` after they show, while the video plays.
+   * @default true
    */
   autoHideControls: boolean;
   /**
    * Whether to automatically play the video when it is loaded.
+   * @default true
    */
   autoPlay: boolean;
   /**
    * The delay in milliseconds before the controls are hidden.
+   * @default 5000
    */
   autoHideDelay: number;
   /**
    * Whether to enable double tap gestures to seek forward and backward.
+   * @default true
    */
   enableDoubleTapGestures: boolean;
   /**
    * Whether to enable the fullscreen button.
+   * @default true
    */
   enableFullscreen: boolean;
   /**
-   * Whether to enable the volume control.
+   * Whether to show the picture-in-picture button. Off by default, because picture-in-picture needs
+   * native setup: the `audio` background mode on iOS and `supportsPictureInPicture` on Android.
    */
-  enableVolumeControl: boolean;
+  enablePictureInPicture: boolean;
   /**
-   * Whether to enable pan gestures to seek.
+   * Whether the player's vertical pans and swipes call `gestureProps`' pan handlers.
+   * @default true
    */
   enablePanGestures: boolean;
   /**
-   * Whether to enable screen rotation when entering fullscreen.
+   * Whether entering fullscreen turns the screen to landscape. Exiting turns phones back to portrait
+   * and lets tablets rotate freely. With `fullscreenMode: 'native'`, it sets `VideoView`'s
+   * `fullscreenOrientation` (`'landscape'`, or `'all'` when off) unless `viewProps` sets it.
+   * @default true
    */
   enableScreenRotation: boolean;
   /**
-   * The available playback rates.
+   * Whose fullscreen the player uses.
+   * - `'toolkit'`: the player fills the screen with the toolkit's layout, controls, menus and
+   *   gestures, hides the system bars and turns the screen with `react-native-orientation-director`.
+   * - `'native'`: react-native-video's own fullscreen, with the platform's controls (Android's
+   *   player controls, iOS's `AVPlayerViewController`, the browser's fullscreen of the video). The
+   *   toolkit's layout and menus don't show there; the platform handles Back, swipes and Esc.
+   * @default 'toolkit'
+   */
+  fullscreenMode?: 'toolkit' | 'native';
+  /**
+   * The speeds the settings menu offers, where 1 is normal speed.
+   * @default [0.5, 1, 1.25, 1.5, 2]
    */
   playbackRates: number[];
-  /**
-   * Whether to use custom audio tracks instead of auto-extracting from video source.
-   * When true, audio tracks won't be extracted from the video source automatically.
-   */
-  useCustomAudioTracks?: boolean;
-  /**
-   * Whether to use custom video tracks instead of auto-extracting from video source.
-   * When true, video tracks won't be extracted from the video source automatically.
-   */
-  useCustomVideoTracks?: boolean;
   /**
    * A callback function that is called when the player enters fullscreen mode.
    */
@@ -146,6 +150,14 @@ export interface VideoPlayerConfig {
    */
   onExitFullscreen?: () => void;
   /**
+   * A callback function that is called when the player enters picture-in-picture.
+   */
+  onEnterPictureInPicture?: () => void;
+  /**
+   * A callback function that is called when the player exits picture-in-picture.
+   */
+  onExitPictureInPicture?: () => void;
+  /**
    * A callback function that is called when the controls are hidden.
    */
   onHideControls?: () => void;
@@ -153,4 +165,23 @@ export interface VideoPlayerConfig {
    * A callback function that is called when the controls are shown.
    */
   onShowControls?: () => void;
+  /**
+   * How often the player reports its position, in milliseconds, which sets how smoothly
+   * `useProgress()` updates.
+   * @default 250
+   */
+  progressUpdateInterval?: number;
+  /**
+   * The screen's safe-area insets, for example from `react-native-safe-area-context`'s
+   * `useSafeAreaInsets()`. The default settings sheet keeps its last row above the bottom one
+   * (Android's navigation bar, the home indicator).
+   */
+  safeAreaInsets?: { top?: number; bottom?: number; left?: number; right?: number };
 }
+
+/**
+ * The config after the provider fills in the defaults: the options with a default are always set.
+ * @internal
+ */
+export type ResolvedConfig = VideoPlayerConfig &
+  Required<Pick<VideoPlayerConfig, 'progressUpdateInterval' | 'fullscreenMode'>>;

@@ -1,1 +1,6 @@
-export { VideoSurface, type VideoSurfaceProps } from './VideoSurface';
+export {
+  VideoSurface,
+  type VideoSurfaceProps,
+  type VideoSurfaceViewProps,
+  type VideoPlayerEventHandlers,
+} from './VideoSurface';

@@ -48,18 +48,18 @@ const handleClick = combineHandlers(onClick1, onClick2);
 
 ## `dedupeVideoTracks`
 
-Deduplicates video (quality) tracks by `label`, keeping the first track for each label. react-native-video v7 doesn't
-report resolution or bitrate per track, so the label is the only thing to compare.
+Deduplicates video tracks that share a `width` and `height`, keeping only the track with the highest `bitrate` in each group.
 
 ### Usage
 
 ```tsx
+import type { VideoTrack } from 'react-native-video';
 import { dedupeVideoTracks } from 'react-native-video-toolkit';
 
-const videoTracks = [
-  { id: '0', label: '720p', selected: true },
-  { id: '1', label: '720p', selected: false },
-  { id: '2', label: '1080p', selected: false },
+const videoTracks: VideoTrack[] = [
+  { id: '0', label: '720p', selected: false, width: 1280, height: 720, bitrate: 2000000 },
+  { id: '1', label: '720p - 1.5 Mbps', selected: false, width: 1280, height: 720, bitrate: 1500000 },
+  { id: '2', label: '1080p', selected: false, width: 1920, height: 1080, bitrate: 5000000 },
 ];
 
 const dedupedTracks = dedupeVideoTracks(videoTracks); // 720p (id 0), 1080p
@@ -73,21 +73,21 @@ const dedupedTracks = dedupeVideoTracks(videoTracks); // 720p (id 0), 1080p
 
 ### Returns
 
-| Type           | Description                               |
-| -------------- | ----------------------------------------- |
-| `VideoTrack[]` | The tracks with duplicate labels removed. |
+| Type           | Description                                 |
+| -------------- | ------------------------------------------- |
+| `VideoTrack[]` | An array of unique, highest-bitrate tracks. |
 
 ## `dedupeLanguageTracks`
 
-Deduplicates audio or text tracks by `language` and `label`, keeping the first track for each combination. Tracks
-without a language are kept, since external subtitles may omit it.
+Deduplicates audio or text tracks by `language` and `label`, keeping the first track of each pair. Tracks without a language stay, since subtitle files and untagged audio often have none.
 
 ### Usage
 
 ```tsx
+import type { AudioTrack } from 'react-native-video';
 import { dedupeLanguageTracks } from 'react-native-video-toolkit';
 
-const audioTracks = [
+const audioTracks: AudioTrack[] = [
   { id: '0', language: 'en', label: 'English Stereo', selected: true },
   { id: '1', language: 'en', label: 'English Stereo', selected: false },
   { id: '2', language: 'en', label: 'English 5.1', selected: false },
@@ -105,9 +105,9 @@ const dedupedTracks = dedupeLanguageTracks(audioTracks); // English Stereo, Engl
 
 ### Returns
 
-| Type                          | Description                                                 |
-| ----------------------------- | ----------------------------------------------------------- |
-| `(AudioTrack \| TextTrack)[]` | The tracks with duplicate language and label pairs removed. |
+| Type                          | Description                                    |
+| ----------------------------- | ---------------------------------------------- |
+| `(AudioTrack \| TextTrack)[]` | The tracks without repeats, in the same order. |
 
 ## `hexToRgba`
 
@@ -142,3 +142,52 @@ import { hexToRgba } from 'react-native-video-toolkit';
 const rgbaColor = hexToRgba('#FF0000', 0.5);
 // rgbaColor will be 'rgba(255, 0, 0, 0.5)'
 ```
+
+## `getFullscreenHeight`
+
+The player's height in fullscreen. With screen rotation on, fullscreen is landscape, so the height is the window's shorter side. That holds both before and after the rotation finishes, unlike a size measured in one orientation. `VideoPlayer` uses it to size the player in fullscreen.
+
+### Usage
+
+```tsx
+import { useWindowDimensions } from 'react-native';
+import { getFullscreenHeight } from 'react-native-video-toolkit';
+
+const { width, height } = useWindowDimensions();
+const fullscreenHeight = getFullscreenHeight({ width, height }, true);
+```
+
+### Parameters
+
+| Parameter    | Type                                | Required | Default | Description                                                                      |
+| ------------ | ----------------------------------- | -------- | ------- | -------------------------------------------------------------------------------- |
+| `dimensions` | `{ width: number; height: number }` | Yes      | –       | The window's size.                                                               |
+| `rotates`    | `boolean`                           | Yes      | –       | Whether fullscreen rotates to landscape, as it does with `enableScreenRotation`. |
+
+### Returns
+
+| Type     | Description                                                                               |
+| -------- | ----------------------------------------------------------------------------------------- |
+| `number` | The shorter side of `dimensions` when `rotates` is `true`, otherwise `dimensions.height`. |
+
+## `isPictureInPictureSupported`
+
+Whether picture-in-picture can work here: the device supports it and the app is set up for it. On iOS that means the `audio` background mode; on Android, `android:supportsPictureInPicture` on the activity and the user not having turned picture-in-picture off for the app; on web, browser support. It's always `false` on TV. The iOS Simulator doesn't support picture-in-picture, so it returns `false` there.
+
+[`PictureInPictureButton`](../components/controls/picture-in-picture-button) uses it to hide itself where picture-in-picture can't work.
+
+### Usage
+
+```tsx
+import { isPictureInPictureSupported } from 'react-native-video-toolkit';
+
+if (isPictureInPictureSupported()) {
+  // Show your own picture-in-picture control.
+}
+```
+
+### Returns
+
+| Type      | Description                                                                                                            |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `boolean` | Whether picture-in-picture is supported. Synchronous. Returns `true` if the installed native code predates this check. |

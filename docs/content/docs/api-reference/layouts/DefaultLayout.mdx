@@ -24,13 +24,16 @@ export const Player = () => {
 
 ## Props
 
-| Prop            | Type                          | Default | Description                                                                |
-| --------------- | ----------------------------- | ------- | -------------------------------------------------------------------------- |
-| `title`         | `string`                      |         | The main title of the video, displayed in the top-left corner.             |
-| `titleProps`    | `Omit<TitleProps, 'text'>`    |         | Props to pass to the underlying `Title` component (e.g., for styling).     |
-| `subtitle`      | `string`                      |         | A subtitle or secondary text, displayed below the main title.              |
-| `subtitleProps` | `Omit<SubtitleProps, 'text'>` |         | Props to pass to the underlying `Subtitle` component (e.g., for styling).  |
-| `slots`         | `object`                      |         | An object that allows you to render custom components in predefined slots. |
+| Prop               | Type                                | Default | Description                                                                                                                                                                                                                                                    |
+| ------------------ | ----------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`            | `string`                            |         | The main title of the video, displayed in the top-left corner.                                                                                                                                                                                                 |
+| `titleProps`       | `Omit<TitleProps, 'text'>`          |         | Props to pass to the underlying `Title` component (e.g., for styling).                                                                                                                                                                                         |
+| `subtitle`         | `string`                            |         | A subtitle or secondary text, displayed below the main title.                                                                                                                                                                                                  |
+| `subtitleProps`    | `Omit<SubtitleProps, 'text'>`       |         | Props to pass to the underlying `Subtitle` component (e.g., for styling).                                                                                                                                                                                      |
+| `progressBarProps` | `ProgressBarProps`                  |         | Props for the progress bar, such as `segments` to mark the intro and outro on it. See [`ProgressBar`](../components/controls/progress-bar).                                                                                                                    |
+| `slots`            | `object`                            |         | An object that allows you to render custom components in predefined slots.                                                                                                                                                                                     |
+| `pinSubtitleTrack` | `(track: SubtitleTrack) => boolean` |         | Subtitle tracks it returns `true` for are listed first in the settings menu's Subtitles list, above "Off", e.g. subtitles your app added.                                                                                                                      |
+| `scrim`            | `boolean \| ColorValue`             | `true`  | Tints the video while the controls are visible, so they stand out on bright frames. `true` uses the theme's `scrim` color, a color sets it, and `false` turns it off. It's a [`VideoPlayer.Overlay`](../components/display/video-overlay) behind the controls. |
 
 ### Slots
 
@@ -42,22 +45,30 @@ The `slots` prop allows you to inject your own components or elements into speci
 
 Here are the available slots:
 
-| Slot                         | Description                                            |
-| ---------------------------- | ------------------------------------------------------ |
-| `beforeSettingsButton`       | Renders a component before the settings button.        |
-| `afterSettingsButton`        | Renders a component after the settings button.         |
-| `beforeSubtitleToggleButton` | Renders a component before the subtitle toggle button. |
-| `afterSubtitleToggleButton`  | Renders a component after the subtitle toggle button.  |
-| `beforeProgressBar`          | Renders a component above the progress bar.            |
-| `afterProgressBar`           | Renders a component below the progress bar.            |
-| `beforeTimeDisplay`          | Renders a component before the time display.           |
-| `afterTimeDisplay`           | Renders a component after the time display.            |
-| `beforeMuteButton`           | Renders a component before the mute button.            |
-| `afterMuteButton`            | Renders a component after the mute button.             |
-| `beforeFullscreenButton`     | Renders a component before the fullscreen button.      |
-| `afterFullscreenButton`      | Renders a component after the fullscreen button.       |
-| `beforeCenterPlayButton`     | Renders a component before the center play button.     |
-| `afterCenterPlayButton`      | Renders a component after the center play button.      |
+| Slot                           | Description                                                                                                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `beforeTitle`                  | Renders a component at the start of the top bar, before the title (e.g. a back button).                                                                                                                            |
+| `beforeSettingsButton`         | Renders a component before the settings button.                                                                                                                                                                    |
+| `afterSettingsButton`          | Renders a component after the settings button.                                                                                                                                                                     |
+| `beforeSubtitleToggleButton`   | Renders a component before the subtitle toggle button.                                                                                                                                                             |
+| `afterSubtitleToggleButton`    | Renders a component after the subtitle toggle button.                                                                                                                                                              |
+| `beforeProgressBar`            | Renders a component above the progress bar.                                                                                                                                                                        |
+| `afterProgressBar`             | Renders a component below the progress bar.                                                                                                                                                                        |
+| `beforeTimeDisplay`            | Renders a component before the time display.                                                                                                                                                                       |
+| `afterTimeDisplay`             | Renders a component after the time display.                                                                                                                                                                        |
+| `beforeMuteButton`             | Renders a component before the mute button.                                                                                                                                                                        |
+| `afterMuteButton`              | Renders a component after the mute button.                                                                                                                                                                         |
+| `beforePictureInPictureButton` | Renders a component before the picture-in-picture button (shown when `enablePictureInPicture` is on).                                                                                                              |
+| `afterPictureInPictureButton`  | Renders a component after the picture-in-picture button.                                                                                                                                                           |
+| `beforeFullscreenButton`       | Renders a component before the fullscreen button.                                                                                                                                                                  |
+| `afterFullscreenButton`        | Renders a component after the fullscreen button.                                                                                                                                                                   |
+| `beforeCenterPlayButton`       | Renders a component before the center play button.                                                                                                                                                                 |
+| `afterCenterPlayButton`        | Renders a component after the center play button.                                                                                                                                                                  |
+| `beforeMenuItems`              | Renders rows above Audio, Video, Subtitles and Playback Rate in the settings menu, e.g. a `Menu.Item` that opens a view from `menuViews`.                                                                          |
+| `afterMenuItems`               | Renders rows below Playback Rate in the settings menu.                                                                                                                                                             |
+| `beforeSubtitleTracks`         | Renders rows above the tracks in the settings menu's Subtitles list, e.g. a `Menu.Item` that adds a subtitle file.                                                                                                 |
+| `afterSubtitleTracks`          | Renders rows below the tracks in the settings menu's Subtitles list.                                                                                                                                               |
+| `menuViews`                    | Extra views for the settings menu: `Menu.SubContent`s, opened by a `<Menu.Item navigateTo="viewId">` in another slot or view. The header shows the row's text, or its `title` prop, else the view ID, capitalized. |
 
 ## Examples
 
@@ -100,12 +111,12 @@ This example demonstrates how to use the `slots` prop to add a custom "Like" but
 <Callout type="info">
 The `DefaultLayout` includes the following controls:
 
-- [`PlayButton`](./components/controls/play-button.mdx)
-- [`ProgressBar`](./components/controls/progress-bar.mdx)
-- [`TimeDisplay`](./components/display/time-display.mdx)
-- [`FullscreenButton`](./components/controls/fullscreen-button.mdx)
-- [`MuteButton`](./components/controls/mute-button.mdx)
-- [`SubtitleToggleButton`](./components/controls/subtitle-toggle-button.mdx)
-- [`SettingsButton`](./components/controls/settings-button.mdx)
+- [`PlayButton`](../components/controls/play-button.mdx)
+- [`ProgressBar`](../components/controls/progress-bar.mdx)
+- [`TimeDisplay`](../components/display/time-display.mdx)
+- [`FullscreenButton`](../components/controls/fullscreen-button.mdx)
+- [`MuteButton`](../components/controls/mute-button.mdx)
+- [`SubtitleToggleButton`](../components/controls/subtitle-toggle-button.mdx)
+- [`SettingsButton`](../components/controls/settings-button.mdx)
 
 </Callout>

@@ -1,47 +1,83 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, StatusBar, Button } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import type { VideoConfig } from 'react-native-video';
-import { VideoPlayer, DefaultLayout, useVideo, VideoProvider } from 'react-native-video-toolkit';
+import React, { useMemo, useState } from 'react';
+import { Image, Platform, View, Text, StyleSheet, TouchableOpacity, ScrollView, StatusBar } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  VideoPlayer,
+  DefaultLayout,
+  useVideoSelector,
+  VideoProvider,
+  type SubtitleFile,
+  type VideoPlayerSource,
+} from 'react-native-video-toolkit';
+import { APP_PORTAL_HOST } from '../../constants';
+import { useHideTabBarInFullscreen } from '../../components/useHideTabBarInFullscreen';
+import { PerfProfiler, PerfRun } from '../../perf/perfHarness';
 
-// Public sample captions (video.js "Elephants Dream" example). They won't line up with these
-// videos' dialogue, but they're reachable and exercise subtitle selection, CJK and RTL text.
-const CAPTIONS_BASE_URL = 'https://cdn.jsdelivr.net/gh/videojs/video.js@main/docs/examples/elephantsdream';
+// Picture-in-picture needs native setup, so the button is opt-in (see the react-native-video plugin in app.json).
+const PLAYER_CONFIG = { enablePictureInPicture: true };
 
-const externalSubtitles: NonNullable<VideoConfig['externalSubtitles']> = [
-  { uri: `${CAPTIONS_BASE_URL}/captions.en.vtt`, label: 'English', language: 'en', type: 'vtt' },
-  { uri: `${CAPTIONS_BASE_URL}/captions.ja.vtt`, label: '日本語', language: 'ja', type: 'vtt' },
-  { uri: `${CAPTIONS_BASE_URL}/captions.ar.vtt`, label: 'العربية', language: 'ar', type: 'vtt' },
-  { uri: `${CAPTIONS_BASE_URL}/captions.ru.vtt`, label: 'Русский', language: 'ru', type: 'vtt' },
-  { uri: `${CAPTIONS_BASE_URL}/captions.sv.vtt`, label: 'Svenska', language: 'sv', type: 'vtt' },
+// A remote subtitle file, from Akamai's subtitle test content for Elephants Dream. Its host allows
+// cross-origin requests, so it loads on web too.
+const remoteSubtitleTracks: SubtitleFile[] = [
+  {
+    label: 'English',
+    language: 'en',
+    type: 'vtt',
+    uri: 'https://dash.akamaized.net/akamai/test/caption_test/ElephantsDream/ElephantsDream_en.vtt',
+  },
 ];
 
-const videoSources: { title: string; source: VideoConfig }[] = [
+// Subtitle files bundled with the app. The player takes a URL, so each `require()`d asset is
+// resolved to the one Metro (or the app bundle) serves it at. The browser has no such lookup, so
+// they're left out on web. iOS plays only the WebVTT ones.
+const resolveAsset = Image.resolveAssetSource as typeof Image.resolveAssetSource | undefined;
+const bundled = (file: number) => resolveAsset?.(file)?.uri ?? '';
+const localSubtitleTracks = (
+  [
+    { label: 'English', language: 'en', type: 'vtt', uri: bundled(require('../../assets/subtitles/en.vtt')) },
+    { label: 'العربية', language: 'ar', type: 'vtt', uri: bundled(require('../../assets/subtitles/ar.vtt')) },
+    { label: 'हिन्दी', language: 'hi', type: 'srt', uri: bundled(require('../../assets/subtitles/hi.srt')) },
+  ] satisfies SubtitleFile[]
+).filter((track) => track.uri !== '');
+
+const videoSources: { title: string; source: VideoPlayerSource }[] = [
   {
+    // Subtitle files bundled with the app, over a stream with no subtitles of its own
     title: 'HLS - Tears of Steel',
     source: {
       uri: 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8',
-      externalSubtitles,
+      externalSubtitles: localSubtitleTracks,
     },
   },
   {
-    title: 'MP4 - Big Buck Bunny (10s)',
+    // Subtitles from the stream's own WebVTT renditions
+    title: 'HLS - Bipbop (subtitles)',
     source: {
-      uri: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4',
-      externalSubtitles,
+      uri: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8',
     },
   },
   {
-    title: 'DASH - Test Stream',
-    source: { uri: 'https://dash.akamaized.net/dash264/TestCasesUHD/2b/11/MultiRate.mpd', externalSubtitles },
+    // A remote subtitle file
+    title: 'MP4 - Elephants Dream',
+    source: {
+      uri: 'https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4',
+      externalSubtitles: remoteSubtitleTracks,
+    },
+  },
+  {
+    // Subtitles inside the stream (DASH)
+    title: 'DASH - Elephants Dream',
+    source: {
+      uri: 'https://dash.akamaized.net/akamai/test/caption_test/ElephantsDream/elephants_dream_480p_heaac5_1_https.mpd',
+    },
   },
   {
     title: 'local MP4',
-    source: { uri: require('../../../assets/test.mp4'), externalSubtitles },
+    source: { uri: require('../../../assets/test.mp4'), externalSubtitles: localSubtitleTracks },
   },
   {
     title: 'local MP4 (Vertical)',
-    source: { uri: require('../../../assets/vertical.mp4'), externalSubtitles },
+    source: { uri: require('../../../assets/vertical.mp4'), externalSubtitles: localSubtitleTracks },
   },
 ];
 
@@ -71,18 +107,32 @@ function VideoSourceSelector({
   );
 }
 
-function Player({ source, title }: { source: VideoConfig; title: string }) {
-  const { state } = useVideo();
+function Player({
+  source,
+  title,
+  nextTitle,
+  onPlayNext,
+}: {
+  source: VideoPlayerSource;
+  title: string;
+  /** The next source in the list, offered by the up-next card when this one ends. */
+  nextTitle: string;
+  onPlayNext: () => void;
+}) {
+  // Only `fullscreen`: useVideo() would re-render on every player state change, every tap included
+  const fullscreen = useVideoSelector((state) => state.fullscreen);
 
   return (
-    <View style={state.fullscreen ? styles.fullscreenContainer : styles.playerContainer}>
+    <View style={fullscreen ? styles.fullscreenContainer : styles.playerContainer}>
       <VideoPlayer
-        events={{
-          onLoad: (e) => console.log(e),
-        }}
+        events={
+          {
+            // onLoad: (data) => console.log(data),
+          }
+        }
         source={source}
         // style={{height:1000}}
-        containerStyle={state.fullscreen ? styles.fullscreenVideo : undefined}>
+        containerStyle={fullscreen ? styles.fullscreenVideo : undefined}>
         <DefaultLayout
           title={title}
           titleProps={{
@@ -97,6 +147,7 @@ function Player({ source, title }: { source: VideoConfig; title: string }) {
             }
           }
         />
+        <VideoPlayer.UpNext title={nextTitle} subtitle="Next in the list" onPlayNext={onPlayNext} />
       </VideoPlayer>
     </View>
   );
@@ -105,49 +156,67 @@ function Player({ source, title }: { source: VideoConfig; title: string }) {
 function HomeContent() {
   const [selectedVideo, setSelectedVideo] = useState(0);
   const currentVideo = videoSources[selectedVideo]!;
-  const { state } = useVideo();
+  // The up-next card plays the next source in the list, wrapping around at the end
+  const nextIndex = (selectedVideo + 1) % videoSources.length;
+  const nextVideo = videoSources[nextIndex]!;
+  const playNext = () => setSelectedVideo(nextIndex);
+  // Only `fullscreen`: useVideo() would re-render on every player state change, every tap included
+  const fullscreen = useVideoSelector((state) => state.fullscreen);
+  useHideTabBarInFullscreen();
 
-  // Hide everything except video when in fullscreen
-  if (state.fullscreen) {
-    return (
-      <View style={styles.fullscreenWrapper}>
-        <StatusBar hidden />
-        <Player key={selectedVideo} source={currentVideo.source} title={currentVideo.title} />
-      </View>
-    );
-  }
-
+  // Fullscreen hides everything but the player, in the same tree: returning a different tree for
+  // fullscreen remounted the player, which restarted the video from the beginning on every switch
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <StatusBar barStyle="light-content" backgroundColor="#000" />
+    <PerfProfiler id="Screen">
+      {/* Only does anything when Metro runs with EXPO_PUBLIC_PERF_RUN=1 (see perf/perfHarness.tsx) */}
+      <PerfRun />
+      <SafeAreaView style={fullscreen ? styles.fullscreenWrapper : styles.container} edges={fullscreen ? [] : ['top']}>
+        <StatusBar hidden={fullscreen} barStyle="light-content" />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Video Toolkit Test</Text>
-        <Text style={styles.headerSubtitle}>Testing video playback features</Text>
-      </View>
+        {!fullscreen && (
+          <>
+            {/* Header */}
+            <View style={styles.header}>
+              <Text style={styles.headerTitle}>Video Toolkit Test</Text>
+              <Text style={styles.headerSubtitle}>Testing video playback features</Text>
+            </View>
 
-      {/* Video Source Selector */}
-      <VideoSourceSelector selectedIndex={selectedVideo} onSelect={setSelectedVideo} />
+            {/* Video Source Selector */}
+            <VideoSourceSelector selectedIndex={selectedVideo} onSelect={setSelectedVideo} />
+          </>
+        )}
 
-      {/* Video Player */}
-      <Player key={selectedVideo} source={currentVideo.source} title={currentVideo.title} />
+        {/* Video Player */}
+        <Player
+          key={selectedVideo}
+          source={currentVideo.source}
+          title={currentVideo.title}
+          nextTitle={nextVideo.title}
+          onPlayNext={playNext}
+        />
 
-      {/* Info Section */}
-      <View style={styles.infoSection}>
-        <Text style={styles.infoTitle}>Now Playing</Text>
-        <Text style={styles.infoText}>{currentVideo.title}</Text>
-        <Text style={styles.infoHint}>
-          • Double tap sides to seek{'\n'}• Tap to show/hide controls{'\n'}• Use fullscreen button to test fullscreen
-        </Text>
-      </View>
-    </SafeAreaView>
+        {/* Info Section */}
+        {!fullscreen && (
+          <View style={styles.infoSection}>
+            <Text style={styles.infoTitle}>Now Playing</Text>
+            <Text style={styles.infoText}>{currentVideo.title}</Text>
+            <Text style={styles.infoHint}>
+              • Double tap sides to seek{'\n'}• Tap to show/hide controls{'\n'}• Use fullscreen button to test
+              fullscreen
+            </Text>
+          </View>
+        )}
+      </SafeAreaView>
+    </PerfProfiler>
   );
 }
 
 export default function HomeScreen() {
+  // Subtitles keep clear of the notch in fullscreen, and the settings sheet of the navigation bar
+  const insets = useSafeAreaInsets();
+  const config = useMemo(() => ({ ...PLAYER_CONFIG, safeAreaInsets: insets }), [insets]);
   return (
-    <VideoProvider>
+    <VideoProvider portalHost={APP_PORTAL_HOST} config={config}>
       <HomeContent />
     </VideoProvider>
   );
@@ -208,7 +277,9 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
   playerContainer: {
-    height: 220,
+    // The video's own shape: a fixed height cropped it on wide screens. On TV it leaves room for the rest.
+    aspectRatio: 16 / 9,
+    width: Platform.isTV ? '55%' : undefined,
     marginHorizontal: 16,
     borderRadius: 12,
     overflow: 'hidden',

@@ -5,6 +5,8 @@ export { FullscreenButton } from './FullscreenButton';
 export { MuteButton } from './MuteButton';
 export { SettingsButton } from './SettingsButton';
 export { SubtitleToggleButton } from './SubtitleToggleButton';
+export { UpNext } from './UpNext';
+export { SkipButton } from './SkipButton';
 
 export type { PlayButtonProps } from './PlayButton';
 export type { ProgressBarProps } from './ProgressBar';
@@ -12,3 +14,9 @@ export type { VolumeControlProps } from './VolumeControl';
 export type { FullscreenButtonProps } from './FullscreenButton';
 export type { MuteButtonProps } from './MuteButton';
 export type { SettingsButtonProps } from './SettingsButton';
+export type { UpNextProps, UpNextLabels } from './UpNext';
+export type { SkipButtonProps } from './SkipButton';
+export { PictureInPictureButton } from './PictureInPictureButton';
+export type { PictureInPictureButtonProps } from './PictureInPictureButton';
+export type { SubtitleToggleButtonProps } from './SubtitleToggleButton';
+export type { IconRenderer, IconControlProps } from '../common/IconControl';

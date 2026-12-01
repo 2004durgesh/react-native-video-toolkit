@@ -4,7 +4,9 @@ title: 'Provider Hooks'
 
 ## `useVideo()`
 
-A hook to access the current video player state and dispatch actions to control the player. It provides access to the video player's state, a dispatch function to send actions, and a helper function to set the theme.
+A hook to access the current video player state and dispatch actions to control the player. It provides access to the video player's state and a dispatch function to send actions.
+
+The component re-renders on every change to the state, a tap that shows or hides the controls included. If you only need part of it, use [`useVideoSelector()`](#usevideoselector) instead.
 
 ### Usage
 
@@ -19,20 +21,22 @@ const MyComponent = () => {
 
 ### Returns
 
-| Value      | Type                            | Description                                                                        |
-| ---------- | ------------------------------- | ---------------------------------------------------------------------------------- |
-| `state`    | `VideoState`                    | An object containing the current state of the video player.                        |
-| `dispatch` | `(action: VideoAction) => void` | A function that allows you to dispatch actions to update the video player's state. |
+| Value      | Type               | Description                                                                                         |
+| ---------- | ------------------ | --------------------------------------------------------------------------------------------------- |
+| `state`    | `object`           | The player's state: the fields in [VideoProvider's state table](../providers/video-provider#state). |
+| `dispatch` | `(action) => void` | Dispatches an action from [VideoProvider's actions table](../providers/video-provider#actions).     |
 
 ### Example
 
 ```tsx
-import { useVideo } from 'react-native-video-toolkit';
+import { useVideo, useProgress } from 'react-native-video-toolkit';
 import { View, Text, Button } from 'react-native';
 import React from 'react';
 
 const MyComponent = () => {
   const { state, dispatch } = useVideo();
+  // The playback position isn't in `state`; it comes from `useProgress()`
+  const { currentTime, seek } = useProgress();
 
   // Example: Toggle play/pause
   const handlePlayPause = () => {
@@ -41,15 +45,100 @@ const MyComponent = () => {
 
   // Example: Seek to a specific time
   const handleSeek = (time: number) => {
-    dispatch({ type: 'SEEK', payload: time });
+    seek(time);
   };
 
   return (
     <View>
-      <Text>Current Time: {state.currentTime}</Text>
+      <Text>Current Time: {currentTime}</Text>
       <Button onPress={handlePlayPause} title={state.isPlaying ? 'Pause' : 'Play'} />
-      <Button onPress={handleThemeChange} title="Change Theme" />
     </View>
   );
 };
 ```
+
+## `useVideoSelector()`
+
+Subscribes to part of the video player state. The component re-renders only when the selected value changes, so a screen that reads `fullscreen` doesn't re-render on every tap or buffering change.
+
+### Usage
+
+```tsx
+import { useVideoSelector } from 'react-native-video-toolkit';
+
+const MyComponent = () => {
+  const fullscreen = useVideoSelector((state) => state.fullscreen);
+  // ...
+};
+```
+
+### Parameters
+
+| Parameter  | Type                      | Required | Default     | Description                                                                                                           |
+| ---------- | ------------------------- | -------- | ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| `selector` | `(state) => T`            | Yes      | –           | Picks the value to subscribe to, from the fields in [VideoProvider's state table](../providers/video-provider#state). |
+| `isEqual`  | `(a: T, b: T) => boolean` | No       | `Object.is` | Compares the new and previous selection. Pass one when the selector builds a new object each time.                    |
+
+### Returns
+
+| Type | Description                                                      |
+| ---- | ---------------------------------------------------------------- |
+| `T`  | The selected value. It keeps its identity while `isEqual` holds. |
+
+<Callout type="info">
+  The playback position isn't in the state. Read it with [`useProgress()`](./media-hooks#useprogress).
+</Callout>
+
+## `useTheme()`
+
+Returns the theme of the nearest `VideoProvider`, with every key you left out filled in from the default theme. Use it to match your own components to the player.
+
+### Usage
+
+```tsx
+import { Text } from 'react-native';
+import { VideoProvider, useTheme } from 'react-native-video-toolkit';
+
+const EpisodeLabel = ({ text }: { text: string }) => {
+  const theme = useTheme();
+  return <Text style={{ color: theme.colors.textMain, fontSize: theme.fontSizes.sm }}>{text}</Text>;
+};
+
+export const App = () => (
+  <VideoProvider theme={{ colors: { textMain: '#FFEB3B' } }}>
+    <EpisodeLabel text="Episode 5" />
+  </VideoProvider>
+);
+```
+
+### Returns
+
+| Type    | Description                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------- |
+| `Theme` | The player's theme. See [Theme Types](../types/theme). It throws outside a `VideoProvider`. |
+
+## `useVideoComponents()`
+
+Returns the components the player renders internally (`Sheet`, `Slider`, `Spinner`, `PressFeedback`), with any replacements passed to [`VideoProvider`](../providers/video-provider)'s `components` prop applied. Use it in your own controls so they match the rest of the player. See [Custom Components](../../custom-components).
+
+### Usage
+
+```tsx
+import { useVideoComponents } from 'react-native-video-toolkit';
+
+const MyControl = () => {
+  const { Slider, PressFeedback } = useVideoComponents();
+  // ...
+};
+```
+
+### Returns
+
+| Value           | Type                                | Description                                |
+| --------------- | ----------------------------------- | ------------------------------------------ |
+| `Sheet`         | `ComponentType<SheetProps>`         | Hosts the settings menu.                   |
+| `Slider`        | `ComponentType<SliderProps>`        | Used by `ProgressBar` and `VolumeControl`. |
+| `Spinner`       | `ComponentType<SpinnerProps>`       | Shown while the video is buffering.        |
+| `PressFeedback` | `ComponentType<PressFeedbackProps>` | Wraps every control button.                |
+
+The prop types are documented in [Components Types](../types/components).

@@ -3,9 +3,6 @@
   <img src="./assets/icon.png" width="100" height="100" alt="react-native-video-toolkit logo" />
 </div>
 
-My **first ever real OSS project** 😭. Be kind, I’m still figuring this out.
-A flexible and customizable video player UI toolkit for React Native.
-
 👉 Full Documentation: [https://react-native-video-toolkit-docs.vercel.app/](https://react-native-video-toolkit-docs.vercel.app/)
 
 <a href="https://www.npmjs.com/package/react-native-video-toolkit">
@@ -106,17 +103,18 @@ A flexible and customizable video player UI toolkit for React Native.
 Install the library along with its peer dependencies:
 
 ```bash
-npm install react-native-video-toolkit react-native-video@7.0.0-beta.11 react-native-nitro-modules react-native-gesture-handler react-native-reanimated react-native-worklets react-native-svg react-native-orientation-director
+npm install react-native-video-toolkit react-native-video@7.0.0-rc.0 react-native-nitro-modules react-native-gesture-handler react-native-reanimated react-native-worklets react-native-svg react-native-orientation-director
 # or
-yarn add react-native-video-toolkit react-native-video@7.0.0-beta.11 react-native-nitro-modules react-native-gesture-handler react-native-reanimated react-native-worklets react-native-svg react-native-orientation-director
+yarn add react-native-video-toolkit react-native-video@7.0.0-rc.0 react-native-nitro-modules react-native-gesture-handler react-native-reanimated react-native-worklets react-native-svg react-native-orientation-director
 ```
 
 > [!IMPORTANT]
-> The toolkit is built on [react-native-video v7](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/fundamentals/intro), which is in beta. Audio and quality selection are only available on web, and Apple TV isn't supported yet.
+> The toolkit is built on [react-native-video v7](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/fundamentals/intro), which is a release candidate: install `7.0.0-rc.0` or later, with `react-native-nitro-modules` 0.37.2 or later. It needs React Native 0.84+, and Apple TV isn't supported yet.
 > Upgrading from a version built on v6? See the [migration guide](https://react-native-video-toolkit-docs.vercel.app/docs/migration-v7).
 
 > [!NOTE]
-> Each peer dependency has its own setup (Reanimated babel plugin, Gesture Handler root view, orientation & video config plugins).
+> Requires `react-native-reanimated` 4.5+ and `react-native-worklets` 0.10+.
+> Each peer dependency has its own setup (Worklets babel plugin, Gesture Handler root view, orientation & video config plugins).
 > On **iOS**, fullscreen hides the status bar, which requires `UIViewControllerBasedStatusBarAppearance` set to `false` in your `Info.plist` (Expo prebuild and the default RN template usually set this already).
 > See the [full installation guide](https://react-native-video-toolkit-docs.vercel.app/docs/installation) for the complete setup.
 

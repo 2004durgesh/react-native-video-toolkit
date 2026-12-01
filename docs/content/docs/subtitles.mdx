@@ -1,0 +1,119 @@
+---
+title: Subtitles
+description: Add subtitle files, let viewers pick a track, and style subtitles with theme.subtitles.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+react-native-video loads and draws subtitles on every platform. The toolkit lists the tracks in the settings menu and the subtitles button, picks one for each new video, and passes your style to the player.
+
+## Add subtitle files
+
+List the files in the source's `externalSubtitles`:
+
+```tsx
+<VideoPlayer
+  source={{
+    uri: 'https://cdn.example.com/episode-5.m3u8',
+    externalSubtitles: [
+      { label: 'English', language: 'en', type: 'vtt', uri: 'https://cdn.example.com/episode-5.en.vtt' },
+      { label: 'Español', language: 'es', type: 'srt', uri: 'https://cdn.example.com/episode-5.es.srt' },
+    ],
+  }}>
+  <DefaultLayout />
+</VideoPlayer>
+```
+
+Each file has a `label`, shown in the menu, a `language` code such as `en` or `es`, a `type` and a `uri`. You can leave `type` out when the URL ends in the file's extension.
+
+The player downloads the files with the source's `headers`, the same as the video. A file can't have headers of its own.
+
+### Formats
+
+| Platform | Subtitle files                                                                |
+| -------- | ----------------------------------------------------------------------------- |
+| Android  | WebVTT (`'vtt'`), SRT (`'srt'`), SSA and ASS (`'ssa'`, `'ass'`)               |
+| iOS      | WebVTT only                                                                   |
+| Web      | WebVTT, and SRT, which the toolkit converts to WebVTT before the video starts |
+
+For an app on iOS and Android, give WebVTT files: they work everywhere.
+
+On web, the toolkit downloads each SRT file itself, so its host has to allow requests from your site (CORS). A file that fails to download is left out of the list, and the video plays without it.
+
+## Subtitles in the stream
+
+The player's other text tracks, such as an HLS stream's subtitle renditions and subtitles inside an MP4, are listed with your files. You don't need to add them.
+
+## Choose a track
+
+Viewers pick a track in the settings menu under **Subtitles**, or turn subtitles on and off with the [subtitles button](./api-reference/components/controls/subtitle-toggle-button). In your own controls, use [`useSettings()`](./api-reference/hooks/settings-hooks#usesettings)'s `textTracks` and `setTextTrack`, and `setTextTrack(null)` to turn subtitles off:
+
+```tsx
+import { Button } from 'react-native';
+import { useSettings } from 'react-native-video-toolkit';
+
+export const SpanishSubtitles = () => {
+  const { textTracks, setTextTrack } = useSettings();
+  const spanish = textTracks.find((track) => track.language === 'es');
+  return <Button title="Spanish" disabled={!spanish} onPress={() => spanish && setTextTrack(spanish)} />;
+};
+```
+
+The list starts with an "Off" entry. A track from one of your files has `source: 'file'` and the file's `uri`, so you can find it in `textTracks`.
+
+When a video loads, the player turns on the track in the device's language, then the stream's default track, then English, then the first track. The viewer's choice carries over to the next video when it has the same language, and subtitles stay off if the viewer turned them off. A video without subtitles in between doesn't reset the choice.
+
+To list some tracks first in `DefaultLayout`'s menu, such as files your app adds, pass [`pinSubtitleTrack`](./api-reference/layouts/DefaultLayout#props).
+
+## Style subtitles
+
+Set `theme.subtitles` on the provider. It is react-native-video's `SubtitleStyle`, passed to the player as it is:
+
+```tsx
+<VideoProvider
+  theme={{
+    subtitles: { fontScale: 1.2, foregroundColor: '#FFFFEB3B', backgroundColor: '#80000000', edgeType: 'outline' },
+  }}>
+```
+
+| Key               | Default                        | What it does                                                                                                                                                             |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fontScale`       | `1`                            | Scales the platform's subtitle size: `1.5` is 50% larger.                                                                                                                |
+| `foregroundColor` | the platform's                 | The text's color.                                                                                                                                                        |
+| `backgroundColor` | the platform's                 | The box right behind the text.                                                                                                                                           |
+| `windowColor`     | the platform's                 | The padded area around that box. Android only.                                                                                                                           |
+| `edgeType`        | `'none'`                       | An edge around the letters: `'none'`, `'outline'`, `'dropShadow'`, `'raised'` or `'depressed'`.                                                                          |
+| `edgeColor`       | the platform's                 | The edge's color. Android only.                                                                                                                                          |
+| `bottomPadding`   | `0.08` on Android, none on iOS | Space under the subtitles, as a share of the video's height. Android adds it to its own placement; iOS pins the subtitles at that height instead of placing them itself. |
+
+The default, `{}`, keeps each platform's own style and follows the viewer's system subtitle settings, such as a larger text size set for accessibility.
+
+<Callout type="warning">
+  Colors are `#RRGGBB`, or `#AARRGGBB` with the alpha first: `#80000000` is half-transparent black. React Native styles
+  put the alpha last, so don't copy 8-digit colors from your styles.
+</Callout>
+
+`<b>`, `<i>` and `<u>` in a cue show as bold, italic and underlined.
+
+### On web
+
+The browser draws subtitles, and `theme.subtitles` has no effect. Style them with the `::cue` CSS pseudo-element in your page's stylesheet:
+
+```css
+video::cue {
+  color: #ffeb3b;
+  background-color: rgba(0, 0, 0, 0.75);
+}
+```
+
+## Limitations
+
+- **Subtitles don't move clear of the controls.** The player draws them where the platform puts them, so the bottom controls can cover them while they show. On Android, `bottomPadding` keeps them higher.
+- **iOS shows only WebVTT files.** Other formats don't show there.
+- **TTML files** aren't supported as subtitle files.
+- **Per-file request headers** aren't supported: every file gets the source's `headers`.
+
+<Callout type="info">
+  Moving from toolkit 1.x, where the toolkit drew subtitles itself? See [Subtitles](/docs/migration-v7#7-subtitles) in
+  the migration guide.
+</Callout>

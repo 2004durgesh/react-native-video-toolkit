@@ -1,41 +1,32 @@
 import { hexToRgba } from '../utils';
-import type { Theme } from '../types';
+import type { ResolvedTheme } from '../types';
 
 /**
  * The default theme for the video player.
  */
-export const defaultTheme: Theme = {
+export const defaultTheme: ResolvedTheme = {
   colors: {
-    // Global Typography
     textMain: '#FAFAFA',
     textSecondary: hexToRgba('#FAFAFA', 0.7),
-
-    // Icons
     iconNormal: '#FAFAFA',
-    iconActive: '#5A9EE6',
-
-    // Sliders
     sliderTrackActive: '#5A9EE6',
     sliderTrackInactive: '#2A2A2A',
     sliderTrackCache: hexToRgba('#FAFAFA', 0.7),
     sliderThumb: '#5A9EE6',
-
-    // Menu / Popover
+    sliderSegment: '#F2C94C',
     menuBackground: '#121212',
     menuBorder: '#3A3A3A',
     menuText: '#FAFAFA',
     menuSeparator: '#3A3A3A',
-
-    // Overlays & Badges
+    buttonPrimaryBackground: '#5A9EE6',
+    buttonPrimaryText: '#FAFAFA',
+    buttonSecondaryBorder: '#3A3A3A',
+    buttonSecondaryText: '#FAFAFA',
     badgeBackground: hexToRgba('#121212', 0.6),
-
-    // Interaction / Feedback
+    scrim: hexToRgba('#000000', 0.4),
     ripple: '#3A3A3A',
+    tvFocus: hexToRgba('#FFFFFF', 0.25),
     spinner: '#5A9EE6',
-
-    // Status
-    error: '#F25252',
-    success: '#60D288',
   },
   iconSizes: {
     sm: 18,
@@ -47,9 +38,6 @@ export const defaultTheme: Theme = {
     md: 15,
     lg: 18,
   },
-  animations: {
-    fast: 120,
-    normal: 250,
-    slow: 600,
-  },
+  // The platform's own subtitle style, which follows the viewer's system subtitle settings
+  subtitles: {},
 };

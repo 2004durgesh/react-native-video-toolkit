@@ -1,21 +1,17 @@
 import { useDoubleTapGesture, useLongPressGesture, usePanGesture, useSingleTapGesture } from '../hooks';
 import React, { type FC, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { GestureDetector, Gesture, type ComposedGesture, type TapGesture } from 'react-native-gesture-handler';
+import { GestureDetector, useExclusiveGestures } from 'react-native-gesture-handler';
 import Animated, { FadeInUp, FadeOutDown } from 'react-native-reanimated';
-import { useVideo } from '../providers';
+import { useVideoSelector } from '../providers';
 import type { GestureHandlerProps } from '../types';
+import { webSafeAnimation } from '../utils/platform';
+import { BOOSTED_RATE, DEFAULT_SEEK_INTERVAL } from '../hooks/gestures/tap';
 
-/**
- * A component that displays the seek time text.
- */
 export const SeekText: FC<{ children: ReactNode }> = ({ children }) => {
   return <Text style={styles.seekText}>{children}</Text>;
 };
 
-/**
- * A component that displays an overlayed view.
- */
 export const OverlayedView = React.forwardRef<
   any,
   {
@@ -31,12 +27,11 @@ export const OverlayedView = React.forwardRef<
 });
 
 /**
- * A component that handles gestures for the video player.
- *
- * This component is responsible for handling single-tap, double-tap, and pan gestures.
+ * The player's gestures: a tap toggles the controls, a double tap on either half seeks, vertical
+ * pans and swipes call your handlers, and a long press plays at 2x until released.
  */
 export const GestureHandler: FC<GestureHandlerProps> = ({
-  doubleTapSeekInterval = 10,
+  doubleTapSeekInterval = DEFAULT_SEEK_INTERVAL,
   onDoubleTapSeekStart,
   onDoubleTapSeekEnd,
   onSingleTap,
@@ -45,13 +40,21 @@ export const GestureHandler: FC<GestureHandlerProps> = ({
   onLeftVerticalPan,
   onRightVerticalPan,
   onGlobalVerticalPan,
+  onSwipeUp,
+  onSwipeDown,
   children,
 }) => {
-  const { state } = useVideo();
-  const { fullscreen, player, config, theme } = state;
+  const enableDoubleTapGestures = useVideoSelector((state) => state.config.enableDoubleTapGestures);
+  const enablePanGestures = useVideoSelector((state) => state.config.enablePanGestures);
+  // While the source has ended the player's gestures are off: an UpNext card covers the video
+  // then, and taps on it would also seek or toggle the controls behind it. Playing again turns
+  // them back on.
+  const ended = useVideoSelector((state) => state.ended);
+  const doubleTapEnabled = !ended && Boolean(enableDoubleTapGestures);
+  const panEnabled = !ended && Boolean(enablePanGestures);
+  const theme = useVideoSelector((state) => state.theme);
   const {
     doubleTapGesture,
-    isDoubleTap,
     doubleTapValue,
     backwardRippleRef,
     forwardRippleRef,
@@ -60,43 +63,51 @@ export const GestureHandler: FC<GestureHandlerProps> = ({
     forwardAnimatedStyle,
     backwardAnimatedStyle,
   } = useDoubleTapGesture({
-    player,
     doubleTapSeekInterval,
     onDoubleTapSeekStart,
     onDoubleTapSeekEnd,
+    enabled: doubleTapEnabled,
   });
-  const { singleTapGesture } = useSingleTapGesture({ onSingleTap });
-  const { longPressGesture, isPlaybackRateIncreased } = useLongPressGesture({ onLongPressStart, onLongPressEnd });
-  const { verticalPanGesture } = usePanGesture({ onLeftVerticalPan, onRightVerticalPan, onGlobalVerticalPan });
-  let composedGesture: ComposedGesture | TapGesture;
-  if (config.enableDoubleTapGestures && config.enablePanGestures) {
-    composedGesture = Gesture.Exclusive(doubleTapGesture, singleTapGesture, verticalPanGesture, longPressGesture);
-  } else if (config.enableDoubleTapGestures) {
-    composedGesture = Gesture.Exclusive(doubleTapGesture, singleTapGesture, longPressGesture);
-  } else if (config.enablePanGestures) {
-    composedGesture = Gesture.Exclusive(verticalPanGesture, singleTapGesture, longPressGesture);
-  } else {
-    composedGesture = singleTapGesture;
-  }
-  const FULLSCREEN_HEIGHT = fullscreen ? '50%' : '100%';
+  const { singleTapGesture } = useSingleTapGesture({ onSingleTap, enabled: !ended });
+  const { longPressGesture, isPlaybackRateIncreased } = useLongPressGesture({
+    onLongPressStart,
+    onLongPressEnd,
+    enabled: doubleTapEnabled || panEnabled,
+  });
+  const { verticalPanGesture } = usePanGesture({
+    onLeftVerticalPan,
+    onRightVerticalPan,
+    onGlobalVerticalPan,
+    onSwipeUp,
+    onSwipeDown,
+    enabled: panEnabled,
+  });
+  // In order of priority: each gesture waits for the ones before it to fail. Composing is a hook, so
+  // all four are always in; the ones turned off with `enabled` take no touches and hold none back.
+  const composedGesture = useExclusiveGestures(
+    doubleTapGesture,
+    singleTapGesture,
+    verticalPanGesture,
+    longPressGesture
+  );
   return (
     <GestureDetector gesture={composedGesture}>
       <View style={StyleSheet.absoluteFill}>
         {isPlaybackRateIncreased && (
           <Animated.View
-            entering={FadeInUp.duration(250)}
-            exiting={FadeOutDown.duration(200)}
+            entering={webSafeAnimation(FadeInUp.duration(250))}
+            exiting={webSafeAnimation(FadeOutDown.duration(200))}
             style={[styles.badgeContainer]}>
-            <Text style={[styles.badgeText, { backgroundColor: theme.colors.badgeBackground }]}>2x</Text>
+            <Text style={[styles.badgeText, { backgroundColor: theme.colors.badgeBackground }]}>{BOOSTED_RATE}x</Text>
           </Animated.View>
         )}
-        <OverlayedView ref={backwardRippleRef} style={{ left: '-15%', height: FULLSCREEN_HEIGHT }}>
+        <OverlayedView ref={backwardRippleRef} style={styles.backwardSide}>
           <Animated.View style={backwardAnimatedRipple} />
           <Animated.View style={backwardAnimatedStyle}>
             <SeekText>-{doubleTapValue.backward}s</SeekText>
           </Animated.View>
         </OverlayedView>
-        <OverlayedView ref={forwardRippleRef} style={{ right: '-15%', height: FULLSCREEN_HEIGHT }}>
+        <OverlayedView ref={forwardRippleRef} style={styles.forwardSide}>
           <Animated.View style={forwardAnimatedRipple} />
           <Animated.View style={forwardAnimatedStyle}>
             <SeekText>+{doubleTapValue.forward}s</SeekText>
@@ -112,25 +123,32 @@ export default GestureHandler;
 
 const styles = StyleSheet.create({
   seekText: {
-    fontSize: 10,
+    fontSize: 15,
     fontWeight: 'bold',
     color: 'white',
-    padding: 10,
+    padding: 15,
     backgroundColor: 'rgba(0,0,0,0.3)',
-    borderRadius: 8,
+    borderRadius: 12,
   },
+  // An oval past the player's top, bottom and outer side, so only its curved inner edge shows. It's
+  // sized rather than scaled up, so a tap maps straight into it and the ripple grows from the finger.
   overlayedView: {
     position: 'absolute',
-    top: 0,
-    width: '50%',
+    top: '-25%',
+    height: '150%',
+    width: '75%',
     justifyContent: 'center',
     alignItems: 'center',
     pointerEvents: 'none',
     zIndex: 10,
     overflow: 'hidden',
     borderRadius: '50%',
-    transform: [{ scale: 1.5 }],
-    // backgroundColor: 'red', //for debugging purposes
+  },
+  backwardSide: {
+    left: '-27.5%',
+  },
+  forwardSide: {
+    right: '-27.5%',
   },
   badgeContainer: {
     ...StyleSheet.absoluteFill,

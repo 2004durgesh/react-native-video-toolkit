@@ -1,6 +1,5 @@
-import { useVideo } from '../../providers';
-import { useCallback } from 'react';
-import { useControlsVisibility } from './useControlsVisibility';
+import { useVideoSelector } from '../../providers';
+import { usePlayerCommands } from '../../providers/PlayerCommands';
 
 /**
  * Return type for the useVolume hook.
@@ -12,7 +11,7 @@ export interface UseVolumeReturn {
   muted: boolean;
   /** Sets the volume of the video (0-1). */
   setVolume: (volume: number) => void;
-  /** Toggles the mute state of the video. */
+  /** Mutes or unmutes the video, and shows the controls. */
   toggleMute: () => void;
 }
 
@@ -26,39 +25,14 @@ export interface UseVolumeReturn {
  * - `toggleMute`: A function to toggle the mute state of the video.
  */
 export const useVolume = (): UseVolumeReturn => {
-  const { state, dispatch } = useVideo();
-  const { showControls } = useControlsVisibility();
-
-  /**
-   * Sets the volume of the video.
-   * @param volume - The volume to set, between 0 and 1.
-   */
-  const setVolume = useCallback(
-    (volume: number) => {
-      dispatch({ type: 'SET_VOLUME', payload: volume });
-    },
-    [dispatch]
-  );
-
-  /**
-   * Toggles the mute state of the video.
-   */
-  const toggleMute = useCallback(() => {
-    // Calculate new state before dispatch to avoid stale closure
-    const newMutedState = !state.muted;
-    dispatch({ type: 'TOGGLE_MUTE' });
-    if (newMutedState) {
-      showControls();
-    } else if (state.hideTimeoutRef) {
-      clearTimeout(state.hideTimeoutRef!);
-      showControls();
-    }
-  }, [dispatch, state.muted, state.hideTimeoutRef, showControls]);
+  const volume = useVideoSelector((state) => state.volume);
+  const muted = useVideoSelector((state) => state.muted);
+  const commands = usePlayerCommands();
 
   return {
-    volume: state.volume,
-    muted: state.muted,
-    setVolume,
-    toggleMute,
+    volume,
+    muted,
+    setVolume: commands.setVolume,
+    toggleMute: commands.toggleMute,
   };
 };

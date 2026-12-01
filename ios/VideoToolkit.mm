@@ -1,11 +1,13 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <AVKit/AVKit.h>
 
 #import "VideoToolkit.h"
 
 #import <React/RCTUtils.h>
 
 @implementation VideoToolkit {
+  // Only read and written on the main queue, where the status bar changes
   BOOL _isFullscreen;
 }
 
@@ -45,7 +47,21 @@ RCT_EXPORT_MODULE()
 
 - (void)isFullscreen:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject {
-  resolve(@(self->_isFullscreen));
+  dispatch_async(dispatch_get_main_queue(), ^{
+    resolve(@(self->_isFullscreen));
+  });
+}
+
+// Picture-in-picture needs device support and the `audio` background mode; without the mode
+// AVPictureInPictureController never starts.
+- (NSNumber *)isPictureInPictureSupported {
+  BOOL deviceSupported = NO;
+  if (@available(tvOS 14.0, *)) {
+    deviceSupported = [AVPictureInPictureController isPictureInPictureSupported];
+  }
+  NSArray *backgroundModes = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIBackgroundModes"];
+  BOOL hasAudioMode = [backgroundModes isKindOfClass:[NSArray class]] && [backgroundModes containsObject:@"audio"];
+  return @(deviceSupported && hasAudioMode);
 }
 
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:

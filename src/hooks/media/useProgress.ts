@@ -1,5 +1,7 @@
-import { useVideo } from '../../providers';
-import { useCallback } from 'react';
+import { useVideoSelector } from '../../providers';
+import { useProgressStore } from '../../providers/ProgressStore';
+import { usePlayerCommands } from '../../providers/PlayerCommands';
+import { useSyncExternalStore } from 'react';
 
 /**
  * Return type for the useProgress hook.
@@ -11,88 +13,37 @@ export interface UseProgressReturn {
   duration: number;
   /** The playable (buffered) duration of the video in seconds. */
   playableDuration: number;
-  /** Seeks to a specific time in the video. */
+  /** Seeks to a time in seconds, kept within the video's duration. */
   seek: (time: number) => void;
-  /** Sets the current time of the video (internal use). */
-  setCurrentTime: (time: number) => void;
-  /** Sets the duration of the video (internal use). */
-  setDuration: (duration: number) => void;
-  /** Sets the playable duration of the video (internal use). */
-  setPlayableDuration: (playableDuration: number) => void;
 }
 
 /**
  * A hook for controlling video progress.
  *
+ * This is the way to read the playback position: it isn't in `useVideo().state`, so progress
+ * events re-render only the components that call this hook.
+ *
  * @returns An object with the following properties:
  * - `currentTime`: The current time of the video in seconds.
  * - `playableDuration`: The playable duration of the video in seconds.
  * - `duration`: The duration of the video in seconds.
- * - `seek`: A function to seek to a specific time in the video.
- * - `setCurrentTime`: A function to set the current time of the video.
- * - `setPlayableDuration`: A function to set the playable duration of the video.
- * - `setDuration`: A function to set the duration of the video.
+ * - `seek`: A function to seek to a specific time in the video, within its duration.
  */
 export const useProgress = (): UseProgressReturn => {
-  const { state, dispatch } = useVideo();
-  const { player, duration } = state;
-
-  /**
-   * Seeks to a specific time in the video.
-   * @param time - The time to seek to in seconds.
-   */
-  const seek = useCallback(
-    (time: number) => {
-      if (player) {
-        const newTime = Math.max(0, Math.min(time, duration));
-        player.seekTo(newTime);
-        dispatch({ type: 'SET_CURRENT_TIME', payload: newTime });
-      }
-    },
-    [player, duration, dispatch]
-  );
-
-  /**
-   * Sets the current time of the video.
-   * @param time - The time to set in seconds.
-   */
-  const setCurrentTime = useCallback(
-    (time: number) => {
-      dispatch({ type: 'SET_CURRENT_TIME', payload: time });
-    },
-    [dispatch]
-  );
-
-  /**
-   * Sets the playable duration of the video.
-   * @param playableDuration - The playable duration to set in seconds.
-   */
-
-  const setPlayableDuration = useCallback(
-    (playableDuration: number) => {
-      dispatch({ type: 'SET_PLAYABLE_DURATION', payload: playableDuration });
-    },
-    [dispatch]
-  );
-
-  /**
-   * Sets the duration of the video.
-   * @param duration - The duration to set in seconds.
-   */
-  const setDuration = useCallback(
-    (duration: number) => {
-      dispatch({ type: 'SET_DURATION', payload: duration });
-    },
-    [dispatch]
+  const duration = useVideoSelector((state) => state.duration);
+  const progressStore = useProgressStore();
+  const commands = usePlayerCommands();
+  // The third argument is the snapshot for server rendering, which React requires there
+  const { currentTime, playableDuration } = useSyncExternalStore(
+    progressStore.subscribe,
+    progressStore.getSnapshot,
+    progressStore.getSnapshot
   );
 
   return {
-    currentTime: state.currentTime,
-    duration: state.duration,
-    playableDuration: state.playableDuration,
-    seek,
-    setCurrentTime,
-    setDuration,
-    setPlayableDuration,
+    currentTime,
+    duration,
+    playableDuration,
+    seek: commands.seek,
   };
 };

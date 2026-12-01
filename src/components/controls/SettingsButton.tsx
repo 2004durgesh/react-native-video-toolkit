@@ -1,39 +1,28 @@
-import { StyleSheet } from 'react-native';
 import { useSettings } from '../../hooks';
 import { Settings } from '../svgs';
-import { BaseIconButton } from '../common/BaseIconButton';
+import { IconControl, type IconControlProps, type IconRenderer } from '../common/IconControl';
 
-export interface SettingsButtonProps {
-  size?: number;
-  color?: string;
-  style?: any;
-  renderSettingIcon?: () => React.ReactNode;
+export interface SettingsButtonProps extends IconControlProps {
+  renderSettingIcon?: IconRenderer;
 }
 
 /**
- * A button that opens the settings menu.
+ * A button that opens the settings menu. `Menu.Trigger` is the same button.
  *
  * @param {SettingsButtonProps} props - The props for the component.
- * @returns {React.ReactElement} - The settings button component.
+ * @returns {React.ReactElement} The settings button component.
  */
-export const SettingsButton = ({ size, color, style, renderSettingIcon }: SettingsButtonProps): React.ReactElement => {
+export const SettingsButton = ({ renderSettingIcon, ...props }: SettingsButtonProps): React.ReactElement => {
   const { openSettings } = useSettings();
-  const SettingsIcon = renderSettingIcon || Settings;
   return (
-    <BaseIconButton
-      IconComponent={SettingsIcon}
-      size={size}
-      color={color}
+    <IconControl
+      {...props}
+      part="settings-button"
+      icon={renderSettingIcon ?? Settings}
+      label="Settings"
       onTap={openSettings}
-      style={[styles.SettingsButton, style]}
+      // The remote comes back here as the menu closes
+      tvFocusTarget="settings"
     />
   );
 };
-
-const styles = StyleSheet.create({
-  SettingsButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'transparent',
-  },
-});

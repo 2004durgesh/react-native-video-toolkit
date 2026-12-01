@@ -5,49 +5,48 @@ description: The SettingsProvider is a component that manages the state of the v
 
 ## Usage
 
-To use the `SettingsProvider`, you need to wrap your component with it. This is usually done in the component that contains the video player.
+`VideoProvider` renders the `SettingsProvider`; you don't need to render it. To read or change the settings, call [`useSettings()`](../hooks/settings-hooks#usesettings) or `useSettingsContext()` anywhere below the `VideoProvider`.
 
 ```tsx
-import { SettingsProvider } from 'react-native-video-toolkit';
+import { Text } from 'react-native';
+import { useSettings } from 'react-native-video-toolkit';
 
-export const VideoPlayerComponent = () => <SettingsProvider>{/* Your video player content */}</SettingsProvider>;
+const AudioLanguage = () => {
+  const { audioTrack } = useSettings();
+  return <Text>{audioTrack?.language ?? 'Default'}</Text>;
+};
 ```
 
 ## State
 
 The `SettingsProvider` manages the following state:
 
-| State                   | Type                                     | Description                                                   |
-| :---------------------- | :--------------------------------------- | :------------------------------------------------------------ |
-| `isSettingsMenuVisible` | `boolean`                                | Whether the settings menu is visible.                         |
-| `videoTrack`            | `CustomVideoTrack \| VideoTrack \| null` | The current video quality track (web only).                   |
-| `videoTracks`           | `(CustomVideoTrack \| VideoTrack)[]`     | The available video quality tracks. Empty on iOS and Android. |
-| `audioTrack`            | `AudioTrack \| null`                     | The current audio track (web only).                           |
-| `audioTracks`           | `AudioTrack[]`                           | The available audio tracks. Empty on iOS and Android.         |
-| `textTrack`             | `TextTrack \| null`                      | The current subtitle track. `null` means subtitles are off.   |
-| `textTracks`            | `TextTrack[]`                            | The available subtitle tracks.                                |
-| `playbackRate`          | `number`                                 | The current playback rate.                                    |
+| State                   | Type                                     | Description                                |
+| :---------------------- | :--------------------------------------- | :----------------------------------------- |
+| `isSettingsMenuVisible` | `boolean`                                | Whether the settings menu is visible.      |
+| `videoTrack`            | `CustomVideoTrack \| VideoTrack \| null` | The current video quality. `null` is Auto. |
+| `videoTracks`           | `(CustomVideoTrack \| VideoTrack)[]`     | The list of available video qualities.     |
+| `audioTrack`            | `AudioTrack \| CustomAudioTrack \| null` | The current audio track.                   |
+| `audioTracks`           | `(AudioTrack \| CustomAudioTrack)[]`     | The list of available audio tracks.        |
+| `textTrack`             | `SubtitleTrack \| null`                  | The current subtitle track.                |
+| `textTracks`            | `SubtitleTrack[]`                        | The list of available subtitle tracks.     |
 
-<Callout type="info">
-  `AudioTrack`, `VideoTrack` and `TextTrack` come from react-native-video v7 and share the shape
-  `{ id, label, language?, selected }`. Audio and quality selection are only supported by v7's web player.
-</Callout>
+`AudioTrack` and `VideoTrack` come from react-native-video 7, with the shape `{ id, label, language?, selected }`. `SubtitleTrack` is react-native-video's `TextTrack` with the track's place in the list (`index`), plus `source: 'file'` and the file's `uri` for a track from the source's `externalSubtitles`. The list's "Off" entry has `index` -1.
 
 ## Actions
 
 The `SettingsProvider` handles the following actions:
 
-| Action                       | Payload                                  | Description                                     |
-| :--------------------------- | :--------------------------------------- | :---------------------------------------------- |
-| `SET_VIDEO_TRACK`            | `CustomVideoTrack \| VideoTrack \| null` | Sets the current video quality track.           |
-| `SET_AVAILABLE_VIDEO_TRACKS` | `(CustomVideoTrack \| VideoTrack)[]`     | Sets the list of available video tracks.        |
-| `SET_AUDIO_TRACK`            | `AudioTrack \| null`                     | Sets the current audio track.                   |
-| `SET_AVAILABLE_AUDIO_TRACKS` | `AudioTrack[]`                           | Sets the list of available audio tracks.        |
-| `SET_TEXT_TRACK`             | `TextTrack \| null`                      | Sets the current subtitle track (`null` = off). |
-| `SET_AVAILABLE_TEXT_TRACKS`  | `TextTrack[]`                            | Sets the list of available subtitle tracks.     |
-| `SET_PLAYBACK_RATE`          | `number`                                 | Sets the playback rate.                         |
-| `OPEN_SETTINGS_SHEET`        | –                                        | Opens the settings menu.                        |
-| `CLOSE_SETTINGS_SHEET`       | –                                        | Closes the settings menu.                       |
+| Action                       | Payload                                  | Description                                                  |
+| :--------------------------- | :--------------------------------------- | :----------------------------------------------------------- |
+| `SET_VIDEO_TRACK`            | `CustomVideoTrack \| VideoTrack \| null` | Sets the current video quality.                              |
+| `SET_AVAILABLE_VIDEO_TRACKS` | `(CustomVideoTrack \| VideoTrack)[]`     | Sets the list of available video qualities.                  |
+| `SET_AUDIO_TRACK`            | `AudioTrack \| CustomAudioTrack \| null` | Sets the current audio track.                                |
+| `SET_AVAILABLE_AUDIO_TRACKS` | `(AudioTrack \| CustomAudioTrack)[]`     | Sets the list of available audio tracks.                     |
+| `SET_TEXT_TRACK`             | `SubtitleTrack \| null`                  | Sets the current subtitle track. `null` turns subtitles off. |
+| `SET_AVAILABLE_TEXT_TRACKS`  | `SubtitleTrack[]`                        | Sets the list of available subtitle tracks.                  |
+| `OPEN_SETTINGS_SHEET`        |                                          | Opens the settings menu.                                     |
+| `CLOSE_SETTINGS_SHEET`       |                                          | Closes the settings menu.                                    |
 
 ## useSettingsContext
 

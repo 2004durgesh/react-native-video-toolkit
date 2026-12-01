@@ -1,43 +1,49 @@
-import React, { createContext, useReducer, useContext, useEffect, useMemo } from 'react';
-import type { VideoPlayerConfig, VideoState, Theme } from '../types';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import type {
+  VideoPlayerConfig,
+  VideoState,
+  ThemeOverrides,
+  VideoComponents,
+  ResolvedConfig,
+  ResolvedTheme,
+} from '../types';
 import { defaultTheme } from '../themes';
-import { type LayoutRectangle, Dimensions } from 'react-native';
-import { ThemeProvider } from './ThemeProvider';
+import { type LayoutRectangle, type ScaledSize, Dimensions } from 'react-native';
 import { SettingsProvider } from './SettingsProvider';
+import { ComponentsProvider } from './ComponentsProvider';
+import { createProgressStore, ProgressStoreContext } from './ProgressStore';
+import { ControlsControllerContext, createControlsController } from './ControlsController';
+import { PlayerCommandsContext, createPlayerCommands } from './PlayerCommands';
 import { PortalHost } from '@rn-primitives/portal';
 import type { VideoPlayer } from 'react-native-video';
-/**
- * Default configuration for the video player.
- */
-const defaultConfig: VideoPlayerConfig = {
+
+const defaultConfig: ResolvedConfig = {
   autoHideControls: true,
   autoHideDelay: 5000,
   autoPlay: true,
   enableDoubleTapGestures: true,
   enablePanGestures: true,
   enableFullscreen: true,
-  enableVolumeControl: true,
+  enablePictureInPicture: false,
   enableScreenRotation: true,
+  fullscreenMode: 'toolkit',
   playbackRates: [0.5, 1, 1.25, 1.5, 2],
-  useCustomAudioTracks: false,
-  useCustomVideoTracks: false,
+  progressUpdateInterval: 250,
 };
 
-/**
- * Represents the state of the VideoProvider.
- * @internal
- */
+/** @internal */
 interface VideoProviderState extends VideoState {
   /**
-   * The configuration for the video player.
+   * The configuration for the video player, with the defaults filled in.
    */
-  config: VideoPlayerConfig;
+  config: ResolvedConfig;
   /**
-   * The theme for the video player.
+   * The theme for the video player, with the defaults filled in.
    */
-  theme: Theme;
+  theme: ResolvedTheme;
   /**
-   * The react-native-video player instance, or `null` before it is created.
+   * The react-native-video player of the mounted `VideoPlayer`, or `null` before it mounts. A new
+   * source gets a new player.
    */
   player: VideoPlayer | null;
   /**
@@ -45,148 +51,165 @@ interface VideoProviderState extends VideoState {
    */
   controlsVisible: boolean;
   /**
-   * A timeout ref for hiding the controls.
-   */
-  hideTimeoutRef: NodeJS.Timeout | null;
-  /**
    * The layout of the video component.
    */
   videoLayout: LayoutRectangle;
   /**
-   * The layout of the video wrapper View.
+   * The video's own size, from the loaded source; 0 until it loads.
    */
-  videoWrapperLayout: LayoutRectangle;
+  naturalSize: { width: number; height: number };
   /**
-   * The dimensions of the screen.
+   * How the video fits its box (react-native-video's `resizeMode`), to find the picture in it.
+   */
+  resizeMode: 'none' | 'contain' | 'cover' | 'stretch';
+  /**
+   * The window's size, kept up to date as it changes (on rotation, for example).
    */
   dimensions: { width: number; height: number };
   /**
-   * A unique identifier for the portal host associated with this provider.
+   * The portal host the settings sheet opens in: the provider's `portalHost` prop, or else the name
+   * of the host the provider renders itself.
    */
   portalHostName: string;
 }
 
-/**
- * Represents the actions that can be dispatched to the video reducer.
- * @internal
- */
+/** @internal */
 type Action =
-  | { type: 'INITIALIZE'; payload: { theme?: Partial<Theme>; config?: Partial<VideoPlayerConfig> } }
+  | { type: 'INITIALIZE'; payload: { theme?: ThemeOverrides; config?: Partial<VideoPlayerConfig> } }
   | { type: 'SET_PLAYER'; payload: VideoPlayer | null }
-  | { type: 'SHOW_CONTROLS' }
-  | { type: 'HIDE_CONTROLS' }
   | { type: 'SET_CONTROLS_VISIBLE'; payload: boolean }
-  | { type: 'SEEK'; payload: number }
   | { type: 'TOGGLE_PLAY_PAUSE' }
   | { type: 'SET_VOLUME'; payload: number }
   | { type: 'TOGGLE_MUTE' }
-  | { type: 'TOGGLE_FULLSCREEN' }
+  | { type: 'SET_MUTED'; payload: boolean }
+  | { type: 'SET_FULLSCREEN'; payload: boolean }
+  | { type: 'SET_PICTURE_IN_PICTURE'; payload: boolean }
   | { type: 'SET_PLAYING'; payload: boolean }
-  | { type: 'SET_CURRENT_TIME'; payload: number }
-  | { type: 'SET_PLAYABLE_DURATION'; payload: number }
+  | { type: 'SET_ENDED'; payload: boolean }
   | { type: 'SET_DURATION'; payload: number }
   | { type: 'SET_BUFFERING'; payload: boolean }
   | { type: 'SET_ERROR'; payload: string | null }
-  | { type: 'SET_HIDE_TIMEOUT'; payload: NodeJS.Timeout | null }
   | { type: 'SET_VIDEO_LAYOUT'; payload: LayoutRectangle }
-  | { type: 'SET_VIDEO_WRAPPER_LAYOUT'; payload: LayoutRectangle }
+  | { type: 'SET_NATURAL_SIZE'; payload: { width: number; height: number } }
+  | { type: 'SET_RESIZE_MODE'; payload: VideoProviderState['resizeMode'] }
   | { type: 'SET_DIMENSIONS'; payload: { width: number; height: number } }
-  | { type: 'SET_PLAYBACK_RATE'; payload: number };
+  | { type: 'SET_PLAYBACK_RATE'; payload: number }
+  | { type: 'SET_PORTAL_HOST_NAME'; payload: string };
 
-/**
- * The initial state for the VideoProvider.
- * @internal
- */
-const initialState: VideoProviderState = {
-  isPlaying: defaultConfig.autoPlay,
-  currentTime: 0,
-  playableDuration: 0,
+const initialState: Omit<VideoProviderState, 'dimensions' | 'portalHostName'> = {
+  isPlaying: false,
+  ended: false,
   duration: 0,
   buffering: false,
   muted: false,
   volume: 1,
   playbackRate: 1,
   fullscreen: false,
+  pictureInPicture: false,
   error: null,
   config: defaultConfig,
   theme: defaultTheme,
   player: null,
   controlsVisible: true,
-  hideTimeoutRef: null,
   videoLayout: { x: 0, y: 0, width: 0, height: 0 },
-  videoWrapperLayout: { x: 0, y: 0, width: 0, height: 0 },
-  dimensions: { width: Dimensions.get('window').width, height: Dimensions.get('window').height },
-  portalHostName: 'default-portal-host',
+  naturalSize: { width: 0, height: 0 },
+  resizeMode: 'contain',
 };
 
-/**
- * The context for the video player.
- * @internal
- */
-const VideoContext = createContext<
-  | {
-      state: VideoProviderState;
-      dispatch: React.Dispatch<Action>;
-    }
-  | undefined
->(undefined);
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * The reducer for the video player state.
+ * Whether two values hold the same data: plain objects and arrays compare by content at any depth,
+ * everything else (functions included) by identity. Inline `config` and `theme` props arrive as new
+ * objects on every render of the parent, and must not produce a new state when nothing changed.
+ */
+function isSameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  return aKeys.every((key) => isSameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
+/**
+ * `value` over `defaults`. Each nested group of the defaults (`colors`, `subtitles`...) merges one
+ * level down, so a partial group keeps the rest of its defaults. An `undefined` value
+ * (`config={{ autoHideDelay: props.delay }}` without a delay) keeps the default.
+ */
+function withDefaults<T extends object>(defaults: T, value: object | undefined): T {
+  const merged: Record<string, unknown> = { ...(defaults as Record<string, unknown>) };
+  for (const [key, next] of Object.entries(value ?? {})) {
+    if (next === undefined) continue;
+    const fallback = merged[key];
+    merged[key] = isPlainObject(fallback) && isPlainObject(next) ? withDefaults(fallback, next) : next;
+  }
+  return merged as T;
+}
+
+const isSameRect = (a: LayoutRectangle, b: LayoutRectangle) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/**
+ * Every action returns the current state when it changes nothing. Each new state re-renders every
+ * `useVideo()` consumer, so a repeated value must not produce one.
  * @internal
  */
 function videoReducer(state: VideoProviderState, action: Action): VideoProviderState {
+  const set = <K extends keyof VideoProviderState>(key: K, value: VideoProviderState[K]): VideoProviderState =>
+    Object.is(state[key], value) ? state : { ...state, [key]: value };
+
   switch (action.type) {
-    case 'INITIALIZE':
-      return {
-        ...state,
-        theme: {
-          ...defaultTheme,
-          ...action.payload.theme,
-          colors: { ...defaultTheme.colors, ...action.payload.theme?.colors },
-          fontSizes: { ...defaultTheme.fontSizes, ...action.payload.theme?.fontSizes },
-          animations: { ...defaultTheme.animations, ...action.payload.theme?.animations },
-        },
-        config: { ...defaultConfig, ...action.payload.config },
-      };
+    case 'INITIALIZE': {
+      const theme = withDefaults(defaultTheme, action.payload.theme);
+      const config = withDefaults(defaultConfig, action.payload.config);
+      if (isSameData(theme, state.theme) && isSameData(config, state.config)) return state;
+      return { ...state, theme, config };
+    }
     case 'SET_CONTROLS_VISIBLE':
-      return { ...state, controlsVisible: action.payload };
-    case 'SHOW_CONTROLS':
-      return { ...state, controlsVisible: true };
-    case 'HIDE_CONTROLS':
-      return { ...state, controlsVisible: false };
+      return set('controlsVisible', action.payload);
     case 'SET_PLAYER':
-      return { ...state, player: action.payload };
+      return set('player', action.payload);
     case 'SET_PLAYING':
-      return { ...state, isPlaying: action.payload };
-    case 'SET_CURRENT_TIME':
-      return { ...state, currentTime: action.payload };
-    case 'SET_PLAYABLE_DURATION':
-      return { ...state, playableDuration: action.payload };
+      if (action.payload && state.ended) return { ...state, isPlaying: true, ended: false };
+      return set('isPlaying', action.payload);
+    case 'SET_ENDED':
+      return set('ended', action.payload);
     case 'SET_DURATION':
-      return { ...state, duration: action.payload };
+      return set('duration', action.payload);
     case 'SET_BUFFERING':
-      return { ...state, buffering: action.payload };
+      return set('buffering', action.payload);
     case 'SET_ERROR':
-      return { ...state, error: action.payload };
+      return set('error', action.payload);
     case 'TOGGLE_PLAY_PAUSE':
-      return { ...state, isPlaying: !state.isPlaying };
+      return { ...state, isPlaying: !state.isPlaying, ended: state.isPlaying && state.ended };
     case 'SET_VOLUME':
-      return { ...state, volume: Math.max(0, Math.min(1, action.payload)) };
+      return set('volume', Math.max(0, Math.min(1, action.payload)));
     case 'TOGGLE_MUTE':
       return { ...state, muted: !state.muted };
-    case 'TOGGLE_FULLSCREEN':
-      return { ...state, fullscreen: !state.fullscreen };
-    case 'SET_HIDE_TIMEOUT':
-      return { ...state, hideTimeoutRef: action.payload };
+    case 'SET_MUTED':
+      return set('muted', action.payload);
+    case 'SET_FULLSCREEN':
+      return set('fullscreen', action.payload);
+    case 'SET_PICTURE_IN_PICTURE':
+      return set('pictureInPicture', action.payload);
     case 'SET_VIDEO_LAYOUT':
-      return { ...state, videoLayout: action.payload };
-    case 'SET_VIDEO_WRAPPER_LAYOUT':
-      return { ...state, videoWrapperLayout: action.payload };
+      return isSameRect(state.videoLayout, action.payload) ? state : { ...state, videoLayout: action.payload };
+    case 'SET_NATURAL_SIZE':
+      return state.naturalSize.width === action.payload.width && state.naturalSize.height === action.payload.height
+        ? state
+        : { ...state, naturalSize: action.payload };
+    case 'SET_RESIZE_MODE':
+      return set('resizeMode', action.payload);
     case 'SET_DIMENSIONS':
-      return { ...state, dimensions: action.payload };
+      return state.dimensions.width === action.payload.width && state.dimensions.height === action.payload.height
+        ? state
+        : { ...state, dimensions: action.payload };
     case 'SET_PLAYBACK_RATE':
-      return { ...state, playbackRate: action.payload };
+      return set('playbackRate', action.payload);
+    case 'SET_PORTAL_HOST_NAME':
+      return set('portalHostName', action.payload);
 
     default:
       return state;
@@ -194,52 +217,180 @@ function videoReducer(state: VideoProviderState, action: Action): VideoProviderS
 }
 
 /**
- * The provider component for the video player.
- * This component provides the video state to all its children.
+ * Holds a provider's player state outside React. Components subscribe to the part they use
+ * (`useVideoSelector`), so a change re-renders only the components whose part changed;
+ * `useVideo()` subscribes to all of it.
+ * @internal
+ */
+export interface VideoStore {
+  getState: () => VideoProviderState;
+  dispatch: React.Dispatch<Action>;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function createVideoStore(initial: VideoProviderState): VideoStore {
+  let state = initial;
+  const listeners = new Set<() => void>();
+  return {
+    getState: () => state,
+    dispatch: (action) => {
+      const next = videoReducer(state, action);
+      if (next === state) return;
+      state = next;
+      // A copy, since a listener can dispatch again, and components subscribe and unsubscribe as they render
+      for (const listener of [...listeners]) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/**
+ * The provider's store. Its value never changes, so providing it re-renders nothing.
+ * @internal
+ */
+export const VideoStoreContext = createContext<VideoStore | undefined>(undefined);
+
+/**
+ * Holds one player's state, config and theme. Players, layouts and hooks below it read from it, so
+ * every `VideoPlayer` needs one above it; one at the app root can serve every screen.
  */
 export const VideoProvider: React.FC<{
   children: React.ReactNode;
   /**
-   * The configuration for the video player.
+   * Options for the player. Anything left out keeps its default, and changes apply while the player
+   * runs.
    */
   config?: Partial<VideoPlayerConfig>;
   /**
-   * The theme for the video player.
+   * Colors and sizes for the player's controls and subtitles, over `defaultTheme`. Anything left out
+   * keeps its default, and changes apply while the player runs.
    */
-  theme?: Partial<Theme>;
-}> = ({ children, config, theme }) => {
+  theme?: ThemeOverrides;
+  /**
+   * Replacements for the components the toolkit renders internally (the menu `Sheet`, the
+   * `Slider`, the buffering `Spinner` and the buttons' `PressFeedback`). Anything left out uses the
+   * toolkit's default.
+   */
+  components?: Partial<VideoComponents>;
+  /**
+   * Name of a `VideoPortalHost` you render yourself, usually at the app root above your navigator.
+   * The settings sheet then opens there, so it can cover tab bars and headers. When left out, the
+   * provider renders its own host after its children.
+   */
+  portalHost?: string;
+}> = ({ children, config, theme, components, portalHost }) => {
   const [portalId] = React.useState(() => `video-portal-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
-  const [state, dispatch] = useReducer(videoReducer, { ...initialState, portalHostName: portalId });
+  const portalHostName = portalHost ?? portalId;
+  // The first render already has the consumer's config and theme, so it doesn't render with the
+  // defaults first. That includes `autoPlay: false`, which would otherwise start playing.
+  const [store] = React.useState(() => {
+    const { width, height } = Dimensions.get('window');
+    const initialized = videoReducer(
+      { ...initialState, config: defaultConfig, dimensions: { width, height }, portalHostName },
+      { type: 'INITIALIZE', payload: { config, theme } }
+    );
+    return createVideoStore({ ...initialized, isPlaying: initialized.config.autoPlay });
+  });
 
-  // Memoize config and theme to prevent infinite re-renders if passed as inline objects
-  const memoizedConfig = useMemo(() => config, [config]);
-  const memoizedTheme = useMemo(() => theme, [theme]);
+  // Later prop changes, applied before paint. The reducer ignores equal values, such as inline
+  // objects recreated on every render. Not during render: that would re-render subscribers while
+  // the provider renders.
+  useLayoutEffect(() => {
+    store.dispatch({ type: 'SET_PORTAL_HOST_NAME', payload: portalHostName });
+    store.dispatch({ type: 'INITIALIZE', payload: { config, theme } });
+  }, [store, portalHostName, config, theme]);
 
   useEffect(() => {
-    dispatch({ type: 'INITIALIZE', payload: { config: memoizedConfig, theme: memoizedTheme } });
-  }, [memoizedConfig, memoizedTheme]);
+    const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize }) =>
+      store.dispatch({ type: 'SET_DIMENSIONS', payload: { width: window.width, height: window.height } })
+    );
+    return () => subscription.remove();
+  }, [store]);
+
+  // One auto-hide timer per provider, shared by every `useControlsVisibility()` caller
+  const [controls] = React.useState(() =>
+    createControlsController({
+      getState: store.getState,
+      subscribe: store.subscribe,
+      setVisible: (visible) => store.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: visible }),
+    })
+  );
+  useEffect(() => controls.start(), [controls]);
+
+  // The playback position lives in its own store, so progress events don't re-render the video store's subscribers
+  const [progressStore] = React.useState(createProgressStore);
+  const [commands] = React.useState(() =>
+    createPlayerCommands({ getState: store.getState, dispatch: store.dispatch, progress: progressStore, controls })
+  );
 
   return (
-    <VideoContext.Provider value={{ state, dispatch }}>
-      <ThemeProvider theme={state.theme}>
-        <SettingsProvider>
-          {children}
-          <PortalHost name={state.portalHostName} />
-        </SettingsProvider>
-      </ThemeProvider>
-    </VideoContext.Provider>
+    <VideoStoreContext.Provider value={store}>
+      <ProgressStoreContext.Provider value={progressStore}>
+        <ControlsControllerContext.Provider value={controls}>
+          <PlayerCommandsContext.Provider value={commands}>
+            <SettingsProvider>
+              <ComponentsProvider components={components}>
+                {children}
+                {portalHost ? null : <PortalHost name={portalHostName} />}
+              </ComponentsProvider>
+            </SettingsProvider>
+          </PlayerCommandsContext.Provider>
+        </ControlsControllerContext.Provider>
+      </ProgressStoreContext.Provider>
+    </VideoStoreContext.Provider>
   );
 };
 
+/** @internal */
+export const useVideoStore = (): VideoStore => {
+  const store = useContext(VideoStoreContext);
+  if (store === undefined) throw new Error('This hook must be used within a VideoProvider');
+  return store;
+};
+
 /**
- * A hook to use the video context.
- * This hook provides access to the video state and dispatch function.
+ * Returns the nearest `VideoProvider`'s whole state, and `dispatch` to change it.
+ *
+ * The component re-renders on every state change. To re-render only when the part you use
+ * changes, use {@link useVideoSelector}.
  */
 export const useVideo = () => {
-  const context = useContext(VideoContext);
-  if (context === undefined) {
-    throw new Error('useVideo must be used within a VideoProvider');
-  }
-
-  return { ...context };
+  const store = useVideoStore();
+  const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  return { state, dispatch: store.dispatch };
 };
+
+/**
+ * Subscribes to part of the video state: the component re-renders only when `selector` returns
+ * something new, compared with `isEqual` (`Object.is` by default). Return a primitive or an object
+ * already in the state, or pass `isEqual` for a selector that builds a new object.
+ *
+ * @example
+ * const fullscreen = useVideoSelector((state) => state.fullscreen);
+ */
+export function useVideoSelector<T>(
+  selector: (state: VideoProviderState) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is
+): T {
+  const store = useVideoStore();
+  // The last selection, so an equal result keeps its identity and doesn't re-render
+  const cache = useRef<{ state: VideoProviderState; selector: typeof selector; value: T } | null>(null);
+  const getSnapshot = (): T => {
+    const state = store.getState();
+    const cached = cache.current;
+    if (cached && cached.state === state && cached.selector === selector) return cached.value;
+    const value = selector(state);
+    if (cached && isEqual(cached.value, value)) {
+      cache.current = { state, selector, value: cached.value };
+      return cached.value;
+    }
+    cache.current = { state, selector, value };
+    return value;
+  };
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
+}

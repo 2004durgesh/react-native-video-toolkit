@@ -1,36 +1,35 @@
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { useBuffering, useControlsVisibility, useSettings, usePlaybackRate } from '../hooks';
-import Animated, { useAnimatedStyle, withTiming, Easing } from 'react-native-reanimated';
-import { type FC } from 'react';
-import type { AudioTrack, TextTrack, VideoTrack } from 'react-native-video';
-import { useVideo } from '../providers';
-import type { CustomVideoTrack } from '../types';
-
-/** Menu label for an audio or text track. */
-const trackLabel = (track: AudioTrack | TextTrack): string => track.label || track.language || 'Unknown';
-
-/** Menu label for a quality track; custom tracks may only provide a height. */
-const videoTrackLabel = (track: CustomVideoTrack | VideoTrack): string =>
-  track.label || ('height' in track && track.height ? `${track.height}p` : 'Auto');
-
-/** Tracks match by id when they have one (custom tracks may not), otherwise by identity. */
-const isSameTrack = <T extends { id?: string }>(selected: T | null, track: T): boolean =>
-  selected === track || (selected?.id !== undefined && selected.id === track.id);
+import { View, StyleSheet, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
+import type { SubtitleTrack } from '../tracks/types';
+import { usePictureInPicture } from '../hooks';
+import { type FC, type ReactNode } from 'react';
+import { Fade } from '../components/common/fade';
+import { DevProfiler } from '../utils/DevProfiler';
+import { useVideoSelector } from '../providers';
 import {
-  Menu,
   Subtitle,
   Title,
-  CommonLayoutStyles as layoutStyles,
   VideoPlayer,
+  type ProgressBarProps,
   type TitleProps,
-  type SubitleProps,
+  type SubtitleProps,
 } from '../components';
+import { SettingsMenu, type SettingsMenuSlots } from '../components/menu/SettingsMenu';
+import { PlatformUtils } from '../utils/platform';
+import { TRAP_FOCUS_HORIZONTAL } from '../tv/TVFocus';
+import { usePlayerTestID } from '../utils/testIDs';
+import { isToolkitFullscreen } from '../fullscreen/mode';
+
 export interface DefaultLayoutProps {
+  scrim?: boolean | ColorValue;
   title?: string;
   titleProps?: Omit<TitleProps, 'text'>;
   subtitle?: string;
-  subtitleProps?: Omit<SubitleProps, 'text'>;
+  subtitleProps?: Omit<SubtitleProps, 'text'>;
+  /** Props for the progress bar, such as `segments` to mark the intro and outro on it. */
+  progressBarProps?: ProgressBarProps;
+  pinSubtitleTrack?: (track: SubtitleTrack) => boolean;
   slots?: {
+    beforeTitle?: React.ReactElement;
     beforeSettingsButton?: React.ReactElement;
     afterSettingsButton?: React.ReactElement;
     beforeSubtitleToggleButton?: React.ReactElement;
@@ -47,12 +46,54 @@ export interface DefaultLayoutProps {
     afterTimeDisplay?: React.ReactElement;
     beforeMuteButton?: React.ReactElement;
     afterMuteButton?: React.ReactElement;
+    beforePictureInPictureButton?: React.ReactElement;
+    afterPictureInPictureButton?: React.ReactElement;
     beforeFullscreenButton?: React.ReactElement;
     afterFullscreenButton?: React.ReactElement;
     beforeCenterPlayButton?: React.ReactElement;
     afterCenterPlayButton?: React.ReactElement;
-  };
+  } & SettingsMenuSlots;
 }
+
+/**
+ * Fades and slides a group of controls with the controls' visibility. These wrappers are the only
+ * part of the layout that reads `controlsVisible`, so a tap re-renders them but not the controls
+ * inside: those are elements the layout already created.
+ */
+const FadingControls = ({
+  offsetY = 0,
+  style,
+  testID,
+  children,
+}: {
+  /** How far the group slides out when hidden. */
+  offsetY?: number;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+  children: ReactNode;
+}) => {
+  const shown = useVideoSelector((state) => state.controlsVisible);
+  return (
+    <Fade shown={shown} offsetY={offsetY} style={style} testID={testID}>
+      {children}
+    </Fade>
+  );
+};
+
+/** Renders the children only while not buffering, reading `buffering` itself so the layout doesn't. */
+const UnlessBuffering = ({ children }: { children: ReactNode }) => {
+  const buffering = useVideoSelector((state) => state.buffering);
+  return buffering ? null : <>{children}</>;
+};
+
+/**
+ * Renders the children only where picture-in-picture works, reading that itself so the layout doesn't
+ * re-render as picture-in-picture starts and stops.
+ */
+const WhenPictureInPictureSupported = ({ children }: { children: ReactNode }) => {
+  const { supported } = usePictureInPicture();
+  return supported ? <>{children}</> : null;
+};
 
 /**
  * A predefined layout for the video player.
@@ -61,266 +102,169 @@ export interface DefaultLayoutProps {
  * @returns {React.ReactElement} The default layout component.
  */
 export const DefaultLayout: FC<DefaultLayoutProps> = ({
+  scrim = true,
   title,
   titleProps,
   subtitle,
   subtitleProps,
+  progressBarProps,
+  pinSubtitleTrack,
   slots,
 }: DefaultLayoutProps): React.ReactElement => {
-  const { buffering } = useBuffering();
-  const { state } = useVideo();
-  const {
-    videoTracks,
-    textTracks,
-    audioTracks,
-    videoTrack,
-    textTrack,
-    audioTrack,
-    setVideoTrack,
-    setTextTrack,
-    setAudioTrack,
-  } = useSettings();
-  const { controlsVisible } = useControlsVisibility();
-  const { playbackRate, setPlaybackRate } = usePlaybackRate();
-  const topControlsAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      opacity: withTiming(controlsVisible ? 1 : 0, { duration: 100, easing: Easing.bezierFn(0.25, 0.1, 0.25, 1) }),
-      transform: [
-        {
-          translateY: withTiming(controlsVisible ? 0 : -50, {
-            duration: 100,
-            easing: Easing.bezierFn(0.25, 0.1, 0.25, 1),
-          }),
-        },
-      ],
-    };
-  }, [controlsVisible]);
+  const playIconSize = useVideoSelector((state) => state.theme.iconSizes.lg);
+  const enablePictureInPicture = useVideoSelector((state) => state.config.enablePictureInPicture);
+  const enableFullscreen = useVideoSelector((state) => state.config.enableFullscreen);
+  const fullscreen = useVideoSelector(isToolkitFullscreen);
+  // IDs for end-to-end tests start with the player's `testID`: `video-controls-top`
+  const id = usePlayerTestID();
 
-  const bottomControlsAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      opacity: withTiming(controlsVisible ? 1 : 0, { duration: 100, easing: Easing.bezierFn(0.25, 0.1, 0.25, 1) }),
-      transform: [
-        {
-          translateY: withTiming(controlsVisible ? 0 : 50, {
-            duration: 100,
-            easing: Easing.bezierFn(0.25, 0.1, 0.25, 1),
-          }),
-        },
-      ],
-    };
-  }, [controlsVisible]);
-
-  const centerControlsAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      opacity: withTiming(controlsVisible || buffering ? 1 : 0, {
-        duration: 100,
-        easing: Easing.bezierFn(0.25, 0.1, 0.25, 1),
-      }),
-      // Keep position absolute and translate for centering
-    };
-  }, [controlsVisible, buffering]);
   return (
-    <>
-      <Animated.View style={[styles.baseStyle, { pointerEvents: 'box-none' }]}>
-        <VideoPlayer.Controls>
-          <View style={[layoutStyles.column, { height: '100%', paddingHorizontal: 15 }]}>
-            <Animated.View
-              style={[
-                layoutStyles.topControls,
-                layoutStyles.row,
-                topControlsAnimatedStyle,
-                { padding: state.fullscreen ? 20 : 10, justifyContent: 'space-between' },
-              ]}>
-              <View>
-                {title && <Title text={title} {...titleProps} />}
-                {subtitle && <Subtitle text={subtitle} {...subtitleProps} />}
-              </View>
-              <View style={[layoutStyles.row]}>
-                <View style={[layoutStyles.row]}>
-                  {slots?.beforeSubtitleToggleButton && slots.beforeSubtitleToggleButton}
-                  <VideoPlayer.SubtitleToggleButton />
-                  {slots?.afterSubtitleToggleButton && slots.afterSubtitleToggleButton}
-                </View>
-                <View style={[layoutStyles.row]}>
-                  {slots?.beforeSettingsButton && slots.beforeSettingsButton}
-                  <Menu.Root>
-                    <Menu.Trigger />
-                    <Menu.Content>
-                      <Menu.SubContent viewId="root">
-                        {/* Audio/quality selection is only available where the player supports it (web). */}
-                        {audioTracks.length > 0 && (
-                          <Menu.Item navigateTo="audio">
-                            <View style={[layoutStyles.row, { justifyContent: 'space-between' }]}>
-                              <Title text="Audio" />
-                              <Subtitle text={audioTrack ? trackLabel(audioTrack) : 'None'} />
-                            </View>
-                          </Menu.Item>
-                        )}
-                        {videoTracks.length > 0 && (
-                          <Menu.Item navigateTo="video">
-                            <View style={[layoutStyles.row, { justifyContent: 'space-between' }]}>
-                              <Title text="Video" />
-                              <Subtitle text={videoTrack ? videoTrackLabel(videoTrack) : 'None'} />
-                            </View>
-                          </Menu.Item>
-                        )}
-                        <Menu.Item navigateTo="captions">
-                          <View style={[layoutStyles.row, { justifyContent: 'space-between' }]}>
-                            <Title text="Captions" />
-                            <Subtitle text={textTrack ? trackLabel(textTrack) : 'Off'} />
-                          </View>
-                        </Menu.Item>
-                        <Menu.Item navigateTo="playbackRate">
-                          <View style={[layoutStyles.row, { justifyContent: 'space-between' }]}>
-                            <Title text="Rate" />
-                            <Subtitle text={`${playbackRate}x`} />
-                          </View>
-                        </Menu.Item>
-                      </Menu.SubContent>
-                      <Menu.SubContent viewId="audio">
-                        {audioTracks.length > 0 ? (
-                          <ScrollView style={{ maxHeight: '100%' }}>
-                            {audioTracks.map((track) => (
-                              <Menu.CheckboxItem
-                                key={track.id}
-                                checked={isSameTrack(audioTrack, track)}
-                                onCheckedChange={() => {
-                                  setAudioTrack(track);
-                                }}>
-                                {trackLabel(track)}
-                              </Menu.CheckboxItem>
-                            ))}
-                          </ScrollView>
-                        ) : (
-                          <View style={{ padding: 10 }}>
-                            <Subtitle text="No audio tracks available" />
-                          </View>
-                        )}
-                      </Menu.SubContent>
-                      <Menu.SubContent viewId="video">
-                        {videoTracks.length > 0 ? (
-                          <ScrollView style={{ maxHeight: '100%' }}>
-                            {videoTracks.map((track, i) => (
-                              <Menu.CheckboxItem
-                                key={track.id ?? `${videoTrackLabel(track)}-${i}`}
-                                checked={isSameTrack(videoTrack, track)}
-                                onCheckedChange={() => {
-                                  setVideoTrack(track);
-                                }}>
-                                {videoTrackLabel(track)}
-                              </Menu.CheckboxItem>
-                            ))}
-                          </ScrollView>
-                        ) : (
-                          <View style={{ padding: 10 }}>
-                            <Subtitle text="No video tracks available" />
-                          </View>
-                        )}
-                      </Menu.SubContent>
-                      <Menu.SubContent viewId="captions">
-                        {textTracks.length > 0 ? (
-                          <ScrollView style={{ maxHeight: '100%' }}>
-                            <Menu.CheckboxItem
-                              checked={!textTrack}
-                              onCheckedChange={() => {
-                                setTextTrack(null);
-                              }}>
-                              Off
-                            </Menu.CheckboxItem>
-                            {textTracks.map((track) => (
-                              <Menu.CheckboxItem
-                                key={track.id}
-                                checked={isSameTrack(textTrack, track)}
-                                onCheckedChange={() => {
-                                  setTextTrack(track);
-                                }}>
-                                {trackLabel(track)}
-                              </Menu.CheckboxItem>
-                            ))}
-                          </ScrollView>
-                        ) : (
-                          <View style={{ padding: 10 }}>
-                            <Subtitle text="No captions available" />
-                          </View>
-                        )}
-                      </Menu.SubContent>
-                      <Menu.SubContent viewId="playbackRate">
-                        <ScrollView style={{ maxHeight: '100%' }}>
-                          {state.config.playbackRates.map((rate) => (
-                            <Menu.CheckboxItem
-                              key={rate}
-                              checked={playbackRate === rate}
-                              onCheckedChange={(checked) => {
-                                if (checked) {
-                                  setPlaybackRate(rate);
-                                }
-                              }}>
-                              {rate}x
-                            </Menu.CheckboxItem>
-                          ))}
-                        </ScrollView>
-                      </Menu.SubContent>
-                    </Menu.Content>
-                  </Menu.Root>
-                  {slots?.afterSettingsButton && slots.afterSettingsButton}
-                </View>
-              </View>
-            </Animated.View>
-            <Animated.View style={[centerControlsAnimatedStyle, layoutStyles.centerControls]}>
-              {!buffering ? (
-                <View style={layoutStyles.row}>
-                  {slots?.beforeCenterPlayButton && slots.beforeCenterPlayButton}
-                  <VideoPlayer.PlayButton size={state.theme.iconSizes.lg} />
-                  {slots?.afterCenterPlayButton && slots.afterCenterPlayButton}
-                </View>
-              ) : null}
-            </Animated.View>
-            <Animated.View
-              style={[
-                layoutStyles.bottomControls,
-                bottomControlsAnimatedStyle,
-                {
-                  padding: state.fullscreen ? 20 : 10,
-                },
-              ]}>
-              <View style={[layoutStyles.column]}>
-                {slots?.beforeProgressBar && slots.beforeProgressBar}
-                <VideoPlayer.ProgressBar />
-                {slots?.afterProgressBar && slots.afterProgressBar}
-              </View>
-              <View style={layoutStyles.row}>
-                <View style={layoutStyles.row}>
-                  {slots?.beforeTimeDisplay && slots.beforeTimeDisplay}
-                  <VideoPlayer.TimeDisplay />
-                  {slots?.afterTimeDisplay && slots.afterTimeDisplay}
-                </View>
-                <View style={layoutStyles.spacer} />
-                <View style={[layoutStyles.row]}>
-                  <View style={[layoutStyles.row]}>
-                    {slots?.beforeFullscreenButton && slots.beforeFullscreenButton}
-                    <VideoPlayer.FullscreenButton />
-                    {slots?.afterFullscreenButton && slots.afterFullscreenButton}
-                  </View>
-                  <View style={[layoutStyles.row]}>
-                    {slots?.beforeMuteButton && slots.beforeMuteButton}
-                    <VideoPlayer.MuteButton />
-                    {slots?.afterMuteButton && slots.afterMuteButton}
+    <DevProfiler id="DefaultLayout">
+      <>
+        <View style={[styles.baseStyle, { pointerEvents: 'box-none' }]}>
+          {scrim ? (
+            <VideoPlayer.Overlay
+              withControls
+              scrim={scrim}
+              pointerEvents="none"
+              // Under the layout's controls, though overlays otherwise sit above them
+              style={layoutStyles.underControls}
+              testID={`${id}-scrim`}
+            />
+          ) : null}
+          <VideoPlayer.Controls>
+            <View
+              style={[layoutStyles.column, { height: '100%', paddingHorizontal: 15 }]}
+              testID={`${id}-controls-area`}>
+              <FadingControls
+                offsetY={-50}
+                testID={`${id}-controls-top`}
+                style={[
+                  layoutStyles.topControls,
+                  layoutStyles.row,
+                  { padding: fullscreen ? 20 : 10, justifyContent: 'space-between' },
+                ]}>
+                <View style={[layoutStyles.row, styles.titleRow]}>
+                  {slots?.beforeTitle && slots.beforeTitle}
+                  <View style={styles.titleColumn}>
+                    {title && <Title text={title} testID={`${id}-title`} {...titleProps} />}
+                    {subtitle && <Subtitle text={subtitle} testID={`${id}-subtitle`} {...subtitleProps} />}
                   </View>
                 </View>
+                <View style={[layoutStyles.row]}>
+                  <View style={[layoutStyles.row]}>
+                    {slots?.beforeSubtitleToggleButton && slots.beforeSubtitleToggleButton}
+                    <VideoPlayer.SubtitleToggleButton />
+                    {slots?.afterSubtitleToggleButton && slots.afterSubtitleToggleButton}
+                  </View>
+                  <View style={[layoutStyles.row]}>
+                    {slots?.beforeSettingsButton && slots.beforeSettingsButton}
+                    <DevProfiler id="Menu">
+                      <SettingsMenu pinSubtitleTrack={pinSubtitleTrack} slots={slots} />
+                    </DevProfiler>
+                    {slots?.afterSettingsButton && slots.afterSettingsButton}
+                  </View>
+                </View>
+              </FadingControls>
+              <View style={layoutStyles.centerControls}>
+                <FadingControls testID={`${id}-controls-center`}>
+                  <UnlessBuffering>
+                    {/* On TV, left and right stay on the centre controls rather than leaving the player */}
+                    <View
+                      style={layoutStyles.row}
+                      collapsable={false}
+                      {...(PlatformUtils.isTV() ? TRAP_FOCUS_HORIZONTAL : null)}>
+                      {slots?.beforeCenterPlayButton && slots.beforeCenterPlayButton}
+                      <DevProfiler id="PlayButton">
+                        <VideoPlayer.PlayButton size={playIconSize} />
+                      </DevProfiler>
+                      {slots?.afterCenterPlayButton && slots.afterCenterPlayButton}
+                    </View>
+                  </UnlessBuffering>
+                </FadingControls>
               </View>
-            </Animated.View>
-          </View>
-        </VideoPlayer.Controls>
-      </Animated.View>
-      {/* Separate loading spinner that's always visible when buffering */}
-      {buffering && (
+              <FadingControls
+                offsetY={50}
+                testID={`${id}-controls-bottom`}
+                style={[
+                  layoutStyles.bottomControls,
+                  {
+                    padding: fullscreen ? 20 : 10,
+                  },
+                ]}>
+                <View style={[layoutStyles.column]}>
+                  {slots?.beforeProgressBar && slots.beforeProgressBar}
+                  <DevProfiler id="ProgressBar">
+                    <VideoPlayer.ProgressBar {...progressBarProps} />
+                  </DevProfiler>
+                  {slots?.afterProgressBar && slots.afterProgressBar}
+                </View>
+                <View style={layoutStyles.row}>
+                  <View style={layoutStyles.row}>
+                    {slots?.beforeTimeDisplay && slots.beforeTimeDisplay}
+                    <DevProfiler id="TimeDisplay">
+                      <VideoPlayer.TimeDisplay />
+                    </DevProfiler>
+                    {slots?.afterTimeDisplay && slots.afterTimeDisplay}
+                  </View>
+                  <View style={layoutStyles.spacer} />
+                  <View style={[layoutStyles.row]}>
+                    {enablePictureInPicture && (
+                      <WhenPictureInPictureSupported>
+                        <View style={[layoutStyles.row]}>
+                          {slots?.beforePictureInPictureButton && slots.beforePictureInPictureButton}
+                          <VideoPlayer.PictureInPictureButton />
+                          {slots?.afterPictureInPictureButton && slots.afterPictureInPictureButton}
+                        </View>
+                      </WhenPictureInPictureSupported>
+                    )}
+                    <View style={[layoutStyles.row]}>
+                      {slots?.beforeFullscreenButton && slots.beforeFullscreenButton}
+                      {enableFullscreen && <VideoPlayer.FullscreenButton />}
+                      {slots?.afterFullscreenButton && slots.afterFullscreenButton}
+                    </View>
+                    <View style={[layoutStyles.row]}>
+                      {slots?.beforeMuteButton && slots.beforeMuteButton}
+                      <VideoPlayer.MuteButton />
+                      {slots?.afterMuteButton && slots.afterMuteButton}
+                    </View>
+                  </View>
+                </View>
+              </FadingControls>
+            </View>
+          </VideoPlayer.Controls>
+        </View>
+        {/* The spinner shows itself only while buffering */}
         <View style={[styles.baseStyle, { pointerEvents: 'none' }]}>
           <VideoPlayer.LoadingSpinner />
         </View>
-      )}
-    </>
+      </>
+    </DevProfiler>
   );
 };
+
+/** Where DefaultLayout puts its controls: bars at the top and bottom, the play button centred. */
+const layoutStyles = StyleSheet.create({
+  underControls: { zIndex: 0 },
+  topControls: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 2,
+  },
+  centerControls: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'center',
+    alignItems: 'center',
+    pointerEvents: 'box-none',
+    zIndex: 9999,
+  },
+  bottomControls: { position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 2 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  column: { flexDirection: 'column' },
+  spacer: { flex: 1 },
+});
 
 const styles = StyleSheet.create({
   baseStyle: {
@@ -330,5 +274,12 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     justifyContent: 'space-between',
+  },
+  titleRow: {
+    flexShrink: 1,
+    gap: 8,
+  },
+  titleColumn: {
+    flexShrink: 1,
   },
 });

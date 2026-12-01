@@ -24,14 +24,16 @@ import { ProgressBarUsageExample } from '@/components/examples/controls/progress
 
 ## Props
 
-| Prop          | Type                     | Required | Default | Description                                    |
-| ------------- | ------------------------ | -------- | ------- | ---------------------------------------------- |
-| `height`      | `number`                 | No       | `4`     | Height of the progress track (in px).          |
-| `thumbWidth`  | `number`                 | No       | `12`    | Width of the draggable thumb control.          |
-| `style`       | `StyleProp<ViewStyle>`   | No       | –       | Optional styles for the container.             |
-| `onSeekStart` | `() => void`             | No       | –       | Callback fired when the user starts seeking.   |
-| `onSeekEnd`   | `(time: number) => void` | No       | –       | Callback fired when the user finishes seeking. |
-| `onSeek`      | `(time: number) => void` | No       | –       | Callback fired when the seek position changes. |
+| Prop          | Type                     | Required | Default              | Description                                                           |
+| ------------- | ------------------------ | -------- | -------------------- | --------------------------------------------------------------------- |
+| `height`      | `number`                 | No       | `4`                  | Height of the progress track (in px).                                 |
+| `thumbWidth`  | `number`                 | No       | `12`                 | Width of the draggable thumb control.                                 |
+| `style`       | `StyleProp<ViewStyle>`   | No       | –                    | Optional styles for the container.                                    |
+| `onSeekStart` | `() => void`             | No       | –                    | Callback fired when the user starts seeking.                          |
+| `onSeekEnd`   | `(time: number) => void` | No       | –                    | Callback fired when the user finishes seeking.                        |
+| `onSeek`      | `(time: number) => void` | No       | –                    | Callback fired when the seek position changes.                        |
+| `segments`    | `ProgressBarSegment[]`   | No       | –                    | Parts of the video to mark on the bar, such as its intro and outro.   |
+| `testID`      | `string`                 | No       | `video-progress-bar` | Identifies the bar in end-to-end tests. See [Testing](/docs/testing). |
 
 ---
 
@@ -61,6 +63,23 @@ import { ProgressBar } from 'react-native-video-toolkit';
 <ProgressBar style={{ marginHorizontal: 20 }} />;
 ```
 
+### Intro and outro marks
+
+`segments` marks parts of the video on the bar, in seconds, in the theme's `sliderSegment` color. The default slider draws them once the duration is known, under the played part; a custom [`Slider`](../../../custom-components#slider) gets them as its `segments`, with each one's `kind`, to draw its own way.
+
+```tsx
+import { ProgressBar, type ProgressBarSegment } from 'react-native-video-toolkit';
+
+const segments: ProgressBarSegment[] = [
+  { start: 90, end: 180, kind: 'intro' },
+  { start: 1320, end: 1410, kind: 'outro' },
+];
+
+<ProgressBar segments={segments} />;
+```
+
+With `DefaultLayout`, pass them through `progressBarProps`: `<DefaultLayout progressBarProps={{ segments }} />`. Keep the array stable (`useMemo`, or a module constant), so the marks don't redraw on every render.
+
 ### Integration Example
 
 Embed inside your `VideoPlayer` controls:
@@ -83,7 +102,7 @@ const MyVideoPlayer = () => {
 
 <Callout type="info">
 
-- Progress is managed via the `useProgress` hook (provides `currentTime`, `duration`, `seek`).
+- With the default slider, the bar follows playback through shared values on the UI thread and doesn't re-render while the video plays. A custom [`Slider`](../../../custom-components#slider) gets the position from `useProgress()` as plain numbers, and re-renders on every progress event.
 - When sliding starts, `showControls()` is called so the UI remains visible during scrubbing.
 - Use `onSeekStart`, `onSeek`, and `onSeekEnd` callbacks to track user interactions.
 - Colors adapt automatically using the player's theme (`sliderTrackActive` for progress, `sliderTrackInactive` for track).

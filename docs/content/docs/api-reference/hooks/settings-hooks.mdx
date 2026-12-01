@@ -19,41 +19,46 @@ export const MyComponent = () => {
 
 ### Returns
 
-| Value                     | Type                                                              | Description                                                          |
-| ------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `videoTrack`              | `CustomVideoTrack \| VideoTrack \| null`                          | The current video quality setting. Web only (see note below).        |
-| `videoTracks`             | `(CustomVideoTrack \| VideoTrack)[]`                              | The list of available video qualities. Empty on iOS and Android.     |
-| `setVideoTrack`           | `(newVideoTrack: CustomVideoTrack \| VideoTrack \| null) => void` | A function to set the current video quality.                         |
-| `setAvailableVideoTracks` | `(videoTracks: (CustomVideoTrack \| VideoTrack)[]) => void`       | A function to set the list of available video qualities.             |
-| `audioTrack`              | `AudioTrack \| null`                                              | The current audio track setting.                                     |
-| `audioTracks`             | `AudioTrack[]`                                                    | The list of available audio tracks. Empty on iOS and Android.        |
-| `setAudioTrack`           | `(newAudioTrack: AudioTrack \| null) => void`                     | A function to set the current audio track.                           |
-| `setAvailableAudioTracks` | `(audioTracks: AudioTrack[]) => void`                             | A function to set the list of available audio tracks.                |
-| `textTrack`               | `TextTrack \| null`                                               | The current subtitle track. `null` means subtitles are off.          |
-| `textTracks`              | `TextTrack[]`                                                     | The list of available subtitle tracks.                               |
-| `setTextTrack`            | `(newTextTrack: TextTrack \| null) => void`                       | A function to set the current subtitle track.                        |
-| `setAvailableTextTracks`  | `(textTracks: TextTrack[]) => void`                               | A function to set the list of available subtitle tracks.             |
-| `isSettingsMenuVisible`   | `boolean`                                                         | A boolean indicating whether the settings menu is currently visible. |
-| `openSettings`            | `() => void`                                                      | A function to explicitly open the settings menu.                     |
-| `closeSettings`           | `() => void`                                                      | A function to explicitly close the settings menu.                    |
-| `setSettingsMenuVisible`  | `(visible: boolean) => void`                                      | A function to explicitly set the visibility of the settings menu.    |
+| Value                     | Type                                                              | Description                                                                                     |
+| ------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `videoTrack`              | `CustomVideoTrack \| VideoTrack \| null`                          | The current video quality. `null` is Auto (adaptive), the default with the player's own tracks. |
+| `videoTracks`             | `(CustomVideoTrack \| VideoTrack)[]`                              | The list of available video qualities.                                                          |
+| `setVideoTrack`           | `(newVideoTrack: CustomVideoTrack \| VideoTrack \| null) => void` | A function to set the current video quality.                                                    |
+| `setAvailableVideoTracks` | `(videoTracks: (CustomVideoTrack \| VideoTrack)[]) => void`       | A function to set the list of available video qualities.                                        |
+| `audioTrack`              | `AudioTrack \| CustomAudioTrack \| null`                          | The current audio track setting.                                                                |
+| `audioTracks`             | `(AudioTrack \| CustomAudioTrack)[]`                              | The list of available audio tracks.                                                             |
+| `setAudioTrack`           | `(newAudioTrack: AudioTrack \| CustomAudioTrack \| null) => void` | A function to set the current audio track.                                                      |
+| `setAvailableAudioTracks` | `(audioTracks: (AudioTrack \| CustomAudioTrack)[]) => void`       | A function to set the list of available audio tracks.                                           |
+| `textTrack`               | `SubtitleTrack \| null`                                           | The current subtitle track setting.                                                             |
+| `textTracks`              | `SubtitleTrack[]`                                                 | The list of available subtitle tracks.                                                          |
+| `setTextTrack`            | `(newTextTrack: SubtitleTrack \| null) => void`                   | A function to set the current subtitle track. Pass `null` to turn subtitles off.                |
+| `setAvailableTextTracks`  | `(textTracks: SubtitleTrack[]) => void`                           | A function to set the list of available subtitle tracks.                                        |
+| `isSettingsMenuVisible`   | `boolean`                                                         | A boolean indicating whether the settings menu is currently visible.                            |
+| `openSettings`            | `() => void`                                                      | A function to explicitly open the settings menu.                                                |
+| `closeSettings`           | `() => void`                                                      | A function to explicitly close the settings menu.                                               |
+| `setSettingsMenuVisible`  | `(visible: boolean) => void`                                      | A function to explicitly set the visibility of the settings menu.                               |
+
+Inside a [`Menu.Root`](../components/menu/menu), `isSettingsMenuVisible`, `openSettings`, `closeSettings` and `setSettingsMenuVisible` act on that menu instead of the settings menu. That's how `Menu.Trigger`, the settings button, opens the menu it's in.
+
+When a new source loads, the viewer's choices carry over the way the next episode of a show keeps them: the audio and subtitle tracks stay on the same language when the new source has it, subtitles stay off if they were off, and a picked quality stays when the new source has the same height. On the first source, the audio the stream picks (then the device's language), subtitles in the device's language (then the stream's default, then English, then the first track) and Auto quality apply. When the next source lacks the viewer's language, the device's language applies, then (for subtitles) English, then the first track. Tracks never carry over by index or `id`, since the same one can be a different language in another source.
 
 <Callout type="info">
-  Tracks use react-native-video v7's shape: `{ id, label, language?, selected }`. Subtitles work on every platform;
-  audio and quality selection are only supported on web, so `audioTracks` and `videoTracks` stay empty on iOS and
-  Android. To turn subtitles off, call `setTextTrack(null)`.
+  Audio and video tracks use react-native-video 7's shape, `{ id, label, language?, selected }`; video tracks also have
+  `width`, `height` and `bitrate`. A [`SubtitleTrack`](../providers/settings-provider#state) adds the track's `index`
+  in the list, and `source: 'file'` and `uri` for your own files. Audio tracks and qualities are listed on iOS, Android
+  and web. See [Audio tracks and quality](../components/video-player#audio-tracks-and-quality) for what differs between
+  platforms, and [Subtitles](../../subtitles#choose-a-track) for subtitle tracks.
 </Callout>
 
 ### Example
 
 ```tsx
-import { useSettings, VideoPlayer } from 'react-native-video-toolkit';
-import { GestureDetector } from 'react-native-gesture-handler';
+import { BaseIconButton, Quality, Settings, useSettings } from 'react-native-video-toolkit';
 import React from 'react';
-import { View, Button } from 'react-native';
+import { View } from 'react-native';
 
-const MySettingsButton = () => {
-  const { openSettings } = useSettings();
+const MySettingsButtons = () => {
+  const { openSettings, videoTracks, setVideoTrack } = useSettings();
 
   const handleQualityChange = () => {
     // Example: set quality to the first available track
@@ -62,8 +67,13 @@ const MySettingsButton = () => {
     }
   };
 
-  return <BaseIconButton IconComponent={SettingsIcon} onTap={openSettings} />;
+  return (
+    <View style={{ flexDirection: 'row' }}>
+      <BaseIconButton IconComponent={Quality} onTap={handleQualityChange} />
+      <BaseIconButton IconComponent={Settings} onTap={openSettings} />
+    </View>
+  );
 };
 
-export default MySettingsButton;
+export default MySettingsButtons;
 ```

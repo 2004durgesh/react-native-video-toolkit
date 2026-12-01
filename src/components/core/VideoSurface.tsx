@@ -2,387 +2,380 @@ import {
   useVideoPlayer,
   VideoView,
   type AllPlayerEvents,
-  type AudioTrack,
-  type VideoConfig,
+  type OnLoadData,
+  type OnProgressData,
   type VideoPlayer,
-  type VideoSource,
-  type VideoTrack,
-  type VideoViewProps,
-  type WebVideoPlayer,
-  type onLoadData,
-  type onProgressData,
   type VideoRuntimeError,
+  type VideoViewProps,
+  type VideoViewRef,
 } from 'react-native-video';
-import { useEffect, useMemo, useRef, useState, type FC } from 'react';
-import {
-  Dimensions,
-  Platform,
-  StyleSheet,
-  View,
-  type LayoutChangeEvent,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import { useVideo } from '../../providers';
-import {
-  usePlayback,
-  useVolume,
-  useProgress,
-  useBuffering,
-  useControlsVisibility,
-  useSettings,
-  usePlaybackRate,
-} from '../../hooks';
-import { combineHandlers, dedupeLanguageTracks, dedupeVideoTracks } from '../../utils';
-import type { CustomVideoTrack } from '../../types';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FC } from 'react';
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { useVideoSelector } from '../../providers';
+import { useVideoStore } from '../../providers/VideoProvider';
+import { useControlsController } from '../../providers/ControlsController';
+import { useProgressStore } from '../../providers/ProgressStore';
+import { usePlayerCommands } from '../../providers/PlayerCommands';
+import { getFullscreenHeight } from '../../fullscreen/height';
+import { isToolkitFullscreen } from '../../fullscreen/mode';
+import { useMediaTracks } from '../../tracks/useMediaTracks';
+import type { CustomAudioTrack, CustomVideoTrack, VideoPlayerSource } from '../../types';
+import { useTestID } from '../../utils/testIDs';
+import { useSubtitleTracks } from '../../subtitles/useSubtitleTracks';
+import { useSubtitleFiles } from '../../subtitles/useSubtitleFiles';
+
+/** `VideoView`'s props that `VideoPlayer` passes on: all but `player`. */
+export type VideoSurfaceViewProps = Partial<Omit<VideoViewProps, 'player'>>;
+
+/** Player events, each called after the toolkit's own handling of it. */
+export type VideoPlayerEventHandlers = Partial<AllPlayerEvents>;
 
 /**
  * Props for the VideoSurface component.
  */
 export interface VideoSurfaceProps {
   /**
-   * The video to play: a URL, a `require()`d asset, or a full react-native-video `VideoConfig`
-   * (headers, DRM, `externalSubtitles`, buffer settings...).
+   * The video to play: a URL, a `require()`d file, or a react-native-video `VideoConfig` (headers,
+   * DRM, `externalSubtitles`, buffer settings...). A new source gets a new player.
    */
-  source: VideoConfig | VideoSource;
-  /**
-   * Style for the video view.
-   */
+  source: VideoPlayerSource;
+  /** Style for the video view. */
   style?: StyleProp<ViewStyle>;
+  /** Props for react-native-video's `VideoView` (`resizeMode`, `poster`, `surfaceType`...). */
+  viewProps?: VideoSurfaceViewProps;
+  /** Player events (`onLoad`, `onProgress`, `onEnd`...), called after the toolkit's own handling. */
+  events?: VideoPlayerEventHandlers;
   /**
-   * Props passed to react-native-video's `VideoView` (everything except `player`).
+   * Sets up each new player, once per source, before it plays: `loop`, `playInBackground`,
+   * `mixAudioMode` and so on.
    */
-  viewProps?: Partial<Omit<VideoViewProps, 'player'>>;
-  /**
-   * Player event callbacks. They run after the toolkit's own handling of the same event.
-   */
-  events?: Partial<AllPlayerEvents>;
-  /**
-   * Called on layout of the wrapper view.
-   */
+  setup?: (player: VideoPlayer) => void;
+  /** Called on layout of the surface's own view. */
   onLayout?: (event: LayoutChangeEvent) => void;
   /**
-   * Custom audio tracks to use instead of the ones reported by the player.
-   * Only used when config.useCustomAudioTracks is true.
+   * Audio tracks to list instead of the source's own. Passing them turns custom audio tracks on.
    */
-  customAudioTracks?: AudioTrack[];
+  customAudioTracks?: CustomAudioTrack[];
   /**
-   * Custom video tracks to use instead of the ones reported by the player.
-   * Only used when config.useCustomVideoTracks is true.
+   * Qualities to list instead of the source's own, each with a `label` to show. Passing them turns
+   * custom video tracks on.
    */
   customVideoTracks?: CustomVideoTrack[];
 }
 
-/**
- * Audio and quality track selection is only implemented by react-native-video v7's web player.
- * On iOS and Android these lists stay empty, so the settings menu hides those options.
- */
-const asWebPlayer = (player: VideoPlayer): WebVideoPlayer | null => {
-  const candidate = player as unknown as Partial<WebVideoPlayer>;
-  return typeof candidate.getAvailableAudioTracks === 'function' &&
-    typeof candidate.getAvailableVideoTracks === 'function'
-    ? (player as unknown as WebVideoPlayer)
-    : null;
-};
+// Events the toolkit always listens to; the app's other `events` are added as it passes them
+const TOOLKIT_EVENTS = [
+  'onLoadStart',
+  'onLoad',
+  'onProgress',
+  'onBuffer',
+  'onError',
+  'onEnd',
+  'onAudioTrackChange',
+  'onVideoTrackChange',
+  'onTrackChange',
+] as const satisfies readonly (keyof AllPlayerEvents)[];
 
-/**
- * Picks the track to select after media loads: the current one if it still exists (by id),
- * otherwise the one the player marks as selected, otherwise the first; `null` if there are none.
- */
-const pickTrack = <T extends { id?: string; selected?: boolean }>(current: T | null, tracks: T[]): T | null =>
-  (current?.id !== undefined ? tracks.find((t) => t.id === current.id) : undefined) ??
-  tracks.find((t) => t.selected) ??
-  tracks[0] ??
-  null;
+type EventHandler = (...args: unknown[]) => void;
 
-/**
- * A component that wraps the `react-native-video` library
- * and provides a simple interface for playing videos.
- *
- * This component is responsible for handling video playback,
- * events, and other video-related functionality.
- */
-const VideoSurfaceContent: FC<VideoSurfaceProps> = ({
+/** The size of the picture as it shows: a portrait video can report its stored, unrotated size. */
+const naturalSizeOf = ({ width = 0, height = 0, orientation }: Partial<OnLoadData>) =>
+  orientation?.startsWith('portrait') && width > height ? { width: height, height: width } : { width, height };
+
+/** A duration the toolkit can use: react-native-video reports `NaN` while it's unknown. */
+const knownDuration = (duration: number) => (Number.isFinite(duration) && duration > 0 ? duration : 0);
+
+const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSource }> = ({
   source,
+  playerSource,
   style,
   viewProps,
   events,
-  onLayout: userOnLayout,
+  setup,
+  onLayout,
   customAudioTracks,
   customVideoTracks,
 }) => {
-  const { dispatch, state } = useVideo();
-  const { isPlaying, setPlaying } = usePlayback();
-  const { muted, volume } = useVolume();
-  const { setCurrentTime, setDuration, seek, setPlayableDuration } = useProgress();
-  const { setBuffering } = useBuffering();
-  const { showControls } = useControlsVisibility();
-  const { playbackRate, setPlaybackRate } = usePlaybackRate();
-  const {
-    videoTrack,
-    audioTrack,
-    textTrack,
-    setAvailableVideoTracks,
-    setAvailableAudioTracks,
-    setAvailableTextTracks,
-    setAudioTrack,
-    setTextTrack,
-    setVideoTrack,
-  } = useSettings();
+  const store = useVideoStore();
+  const { dispatch } = store;
+  const enableScreenRotation = useVideoSelector((state) => state.config.enableScreenRotation);
+  const enablePictureInPicture = useVideoSelector((state) => state.config.enablePictureInPicture);
+  const isFullscreen = useVideoSelector(isToolkitFullscreen);
+  const nativeFullscreen = useVideoSelector((state) => state.config.fullscreenMode === 'native');
+  // The platform's controls while in native fullscreen, where the toolkit's own don't show
+  const [nativeControls, setNativeControls] = useState(false);
+  const dimensions = useVideoSelector((state) => state.dimensions);
+  const videoLayoutHeight = useVideoSelector((state) => state.videoLayout.height);
+  // Writes the position straight to the store: subscribing through `useProgress()` would
+  // re-render the video on every progress event
+  const progressStore = useProgressStore();
+  // The controller directly: `useControlsVisibility()` would re-render the video on every toggle
+  const { show: showControls } = useControlsController();
+  const commands = usePlayerCommands();
 
-  // The player is recreated by react-native-video whenever `source` changes.
-  const player = useVideoPlayer(source, (p) => {
-    // Play audio even when the iOS silent switch is on (iOS-only setting).
-    if (Platform.OS === 'ios') {
-      p.ignoreSilentSwitchMode = 'ignore';
-    }
+  // react-native-video makes a new player whenever the source changes
+  const player = useVideoPlayer(playerSource, (created) => {
+    // Plays sound with the iOS silent switch on, as a video app does
+    if (Platform.OS === 'ios') created.ignoreSilentSwitchMode = 'ignore';
+    setup?.(created);
   });
 
-  // Expose the player to the rest of the toolkit (seeking, gestures...).
-  useEffect(() => {
+  const tracks = useMediaTracks(player, { customAudioTracks, customVideoTracks });
+  const subtitleTracks = useSubtitleTracks(player, source);
+  const subtitleStyle = useVideoSelector((state) => state.theme.subtitles);
+
+  useLayoutEffect(() => {
     dispatch({ type: 'SET_PLAYER', payload: player });
     return () => dispatch({ type: 'SET_PLAYER', payload: null });
-  }, [player, dispatch]);
+  }, [dispatch, player]);
 
+  // A player mounting under an existing provider (one at the app root, say) starts with its
+  // controls up; the provider shows them again when playback starts or stops
   useEffect(() => {
     showControls();
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-      dispatch({ type: 'SET_DIMENSIONS', payload: { width: window.width, height: window.height } });
-    });
-    return () => subscription.remove();
-  }, [dispatch, showControls]);
+  }, [showControls]);
 
-  // Toolkit state is the source of truth; mirror it into the player.
-  useEffect(() => {
-    if (isPlaying) {
-      player.play();
-    } else {
-      player.pause();
-    }
-  }, [player, isPlaying]);
-
-  useEffect(() => {
-    player.volume = volume;
-  }, [player, volume]);
-
-  useEffect(() => {
-    player.muted = muted;
-  }, [player, muted]);
-
-  useEffect(() => {
-    if (playbackRate > 0) {
-      player.rate = playbackRate;
-    }
-  }, [player, playbackRate]);
-
-  // Track selection throws until the native player has loaded its media, so selections are only
-  // applied once this specific player instance has fired `onLoad`.
-  const [loadedPlayer, setLoadedPlayer] = useState<VideoPlayer | null>(null);
-  const isLoaded = loadedPlayer === player;
-
-  useEffect(() => {
-    if (!isLoaded) return;
-    // `null` turns subtitles off.
-    player.selectTextTrack(textTrack ?? null);
-  }, [player, isLoaded, textTrack]);
-
-  useEffect(() => {
-    const webPlayer = asWebPlayer(player);
-    if (!isLoaded || !webPlayer || !audioTrack) return;
-    webPlayer.selectAudioTrack(audioTrack);
-  }, [player, isLoaded, audioTrack]);
-
-  useEffect(() => {
-    const webPlayer = asWebPlayer(player);
-    if (!isLoaded || !webPlayer || !videoTrack) return;
-    webPlayer.selectVideoTrack(videoTrack as VideoTrack);
-  }, [player, isLoaded, videoTrack]);
-
-  const handleLoad = (data: onLoadData) => {
-    setLoadedPlayer(player);
-    setDuration(data.duration);
-    setBuffering(false);
-
-    // The play() issued before the media was ready may not stick on every platform.
-    if (isPlaying) {
-      player.play();
-    }
-
-    const webPlayer = asWebPlayer(player);
-
-    const audioTracksToUse =
-      state.config.useCustomAudioTracks && customAudioTracks
-        ? customAudioTracks
-        : dedupeLanguageTracks(webPlayer?.getAvailableAudioTracks());
-
-    const videoTracksToUse =
-      state.config.useCustomVideoTracks && customVideoTracks
-        ? customVideoTracks
-        : dedupeVideoTracks(webPlayer?.getAvailableVideoTracks());
-
-    const textTracks = dedupeLanguageTracks(player.getAvailableTextTracks());
-
-    // On native, audio/quality selection isn't supported, so don't offer it.
-    setAvailableAudioTracks(webPlayer ? audioTracksToUse : []);
-    setAvailableVideoTracks(webPlayer ? videoTracksToUse : []);
-    setAvailableTextTracks(textTracks);
-
-    // Keep the current selection if the new media has the same track (e.g. after switching
-    // sources); otherwise use whatever the player reports as active, or the first track.
-    if (webPlayer) {
-      setAudioTrack(pickTrack(audioTrack, audioTracksToUse));
-      setVideoTrack(pickTrack(videoTrack, videoTracksToUse));
-    }
-    setTextTrack(pickTrack(textTrack, textTracks));
-  };
-  const handleProgress = (data: onProgressData) => {
-    setCurrentTime(data.currentTime);
-    // `bufferDuration` is how far ahead of the playhead the player has buffered.
-    setPlayableDuration(data.currentTime + data.bufferDuration);
-  };
-  const handleBuffer = (buffering: boolean) => setBuffering(buffering);
-  const handleError = (error: VideoRuntimeError) =>
-    dispatch({ type: 'SET_ERROR', payload: error?.message || 'An unknown error occurred' });
-  const handleEnd = () => {
-    setPlaying(false);
-    seek(0);
-    showControls();
-  };
-  const handlePlaybackRateChange = (rate: number) => {
-    // Some platforms report a rate of 0 while paused; that isn't a speed the user chose.
-    if (rate > 0) {
-      setPlaybackRate(rate);
-    }
+  /**
+   * Resets what belongs to the previous source, in one place: for each new player, and on
+   * `onLoadStart`. Selections stay, so the next video keeps the viewer's languages; the tracks are
+   * listed as the player reports them.
+   */
+  const startSource = () => {
+    dispatch({ type: 'SET_ENDED', payload: false });
+    dispatch({ type: 'SET_DURATION', payload: 0 });
+    dispatch({ type: 'SET_ERROR', payload: null });
+    dispatch({ type: 'SET_NATURAL_SIZE', payload: { width: 0, height: 0 } });
+    progressStore.update({ currentTime: 0, playableDuration: 0 });
+    tracks.startSource();
+    subtitleTracks.startSource();
   };
 
-  // Keep the latest handlers in a ref so player listeners are only attached once per player.
-  const handlersRef = useRef({
-    handleLoad,
-    handleProgress,
-    handleBuffer,
-    handleError,
-    handleEnd,
-    handlePlaybackRateChange,
-    events,
+  const handleLoad = (data: OnLoadData) => {
+    dispatch({ type: 'SET_DURATION', payload: knownDuration(data.duration) });
+    dispatch({ type: 'SET_BUFFERING', payload: false });
+    // Playing state outlives a source: the previous one ending pauses it, so a new source would start paused
+    dispatch({ type: 'SET_ENDED', payload: false });
+    const naturalSize = naturalSizeOf(data);
+    dispatch({ type: 'SET_NATURAL_SIZE', payload: naturalSize });
+    if (store.getState().config.autoPlay) commands.setPlaying(true);
+    // A play() from before the media was ready doesn't stick on every platform
+    if (store.getState().isPlaying) player.play();
+    tracks.onLoad(naturalSize.height);
+    subtitleTracks.onLoad();
+  };
+
+  const handlers: Partial<AllPlayerEvents> = {
+    onLoadStart: startSource,
+    onLoad: handleLoad,
+    onProgress: (data: OnProgressData) => {
+      // `bufferDuration` is how far past the playhead the player has buffered
+      progressStore.report({ currentTime: data.currentTime, playableDuration: data.currentTime + data.bufferDuration });
+    },
+    onBuffer: (buffering) => dispatch({ type: 'SET_BUFFERING', payload: buffering }),
+    onError: (error: VideoRuntimeError) => {
+      dispatch({ type: 'SET_ERROR', payload: error?.message || 'An unknown error occurred' });
+      // Android can report buffering before the error and never that it stopped, so the spinner would stay
+      dispatch({ type: 'SET_BUFFERING', payload: false });
+    },
+    onEnd: () => {
+      // iOS reports each pass of a looping video as an end
+      if (player.loop) return;
+      commands.setPlaying(false);
+      dispatch({ type: 'SET_ENDED', payload: true });
+      commands.seek(0);
+      showControls();
+    },
+    onAudioTrackChange: (data) => tracks.onAudioTracks(data.availableTracks),
+    onVideoTrackChange: (data) => tracks.onVideoTracks(data.availableTracks),
+    onTrackChange: () => subtitleTracks.onTrackChange(),
+  };
+  // The rate isn't read back from the player: iOS reports 0 while paused, and the toolkit sets it anyway
+
+  // The latest handlers, so each player gets its listeners once
+  const latest = useRef({ handlers, events, startSource, handleLoad });
+  useEffect(() => {
+    latest.current = { handlers, events, startSource, handleLoad };
   });
-  handlersRef.current = {
-    handleLoad,
-    handleProgress,
-    handleBuffer,
-    handleError,
-    handleEnd,
-    handlePlaybackRateChange,
-    events,
-  };
 
-  // Re-subscribe user events only when the set of event names changes, not on every render.
-  const userEventNames = Object.keys(events ?? {})
+  // Listens again only when the set of the app's event names changes, not on every render
+  const appEventNames = Object.keys(events ?? {})
     .sort()
     .join(',');
-
   useEffect(() => {
-    const h = () => handlersRef.current;
-    const subscriptions = [
-      player.addEventListener('onLoad', (data) => {
-        h().handleLoad(data);
-        h().events?.onLoad?.(data);
-      }),
-      player.addEventListener('onProgress', (data) => {
-        h().handleProgress(data);
-        h().events?.onProgress?.(data);
-      }),
-      player.addEventListener('onBuffer', (buffering) => {
-        h().handleBuffer(buffering);
-        h().events?.onBuffer?.(buffering);
-      }),
-      player.addEventListener('onError', (error) => {
-        h().handleError(error);
-        h().events?.onError?.(error);
-      }),
-      player.addEventListener('onEnd', () => {
-        h().handleEnd();
-        h().events?.onEnd?.();
-      }),
-      player.addEventListener('onPlaybackRateChange', (rate) => {
-        h().handlePlaybackRateChange(rate);
-        h().events?.onPlaybackRateChange?.(rate);
-      }),
-    ];
-
-    // Forward any other events the consumer asked for.
-    const handledInternally = new Set(['onLoad', 'onProgress', 'onBuffer', 'onError', 'onEnd', 'onPlaybackRateChange']);
-    for (const name of userEventNames ? userEventNames.split(',') : []) {
-      if (handledInternally.has(name)) continue;
-      const eventName = name as keyof AllPlayerEvents;
-      subscriptions.push(
-        player.addEventListener(eventName, ((...args: unknown[]) =>
-          (h().events?.[eventName] as ((...a: unknown[]) => void) | undefined)?.(
-            ...args
-          )) as AllPlayerEvents[typeof eventName])
-      );
-    }
-
+    const names = new Set<keyof AllPlayerEvents>([
+      ...TOOLKIT_EVENTS,
+      ...(appEventNames ? (appEventNames.split(',') as (keyof AllPlayerEvents)[]) : []),
+    ]);
+    const subscriptions = [...names].map((name) =>
+      player.addEventListener(name, ((...args: unknown[]) => {
+        (latest.current.handlers[name] as EventHandler | undefined)?.(...args);
+        (latest.current.events?.[name] as EventHandler | undefined)?.(...args);
+      }) as AllPlayerEvents[typeof name])
+    );
     return () => subscriptions.forEach((subscription) => subscription.remove());
-  }, [player, userEventNames]);
+  }, [player, appEventNames]);
 
-  const isFullscreen = state.fullscreen;
-  const videoStyle = useMemo<StyleProp<ViewStyle>>(
+  // A new player is a new source. One that loaded before its listeners were added (a small local
+  // file) sent its `onLoad` to nobody, so it's handled from the player's own state.
+  useEffect(() => {
+    latest.current.startSource();
+    if (player.status === 'readyToPlay') {
+      latest.current.handleLoad({
+        currentTime: player.currentTime,
+        duration: player.duration,
+        width: 0,
+        height: 0,
+        orientation: 'unknown',
+      });
+    }
+  }, [player]);
+
+  // The toolkit's store is the source of truth: playing, the volume and the rate go from it to the
+  // player. Through a subscription, so a change doesn't re-render the video.
+  useEffect(() => {
+    let applied: { isPlaying?: boolean; volume?: number; muted?: boolean; rate?: number; interval?: number } = {};
+    const apply = () => {
+      const { isPlaying, volume, muted, playbackRate, config } = store.getState();
+      if (isPlaying !== applied.isPlaying) {
+        if (isPlaying) player.play();
+        else player.pause();
+      }
+      if (volume !== applied.volume) player.volume = volume;
+      if (muted !== applied.muted) player.muted = muted;
+      if (playbackRate !== applied.rate && playbackRate > 0) player.rate = playbackRate;
+      if (config.progressUpdateInterval !== applied.interval) {
+        player.progressUpdateInterval = config.progressUpdateInterval;
+      }
+      applied = { isPlaying, volume, muted, rate: playbackRate, interval: config.progressUpdateInterval };
+    };
+    apply();
+    return store.subscribe(apply);
+  }, [store, player]);
+
+  const attachView = useCallback((view: VideoViewRef | null) => commands.attachView(view), [commands]);
+
+  const viewHandlers = {
+    onPictureInPictureChange: (isActive: boolean) => {
+      dispatch({ type: 'SET_PICTURE_IN_PICTURE', payload: isActive });
+      if (isActive) {
+        store.getState().config.onEnterPictureInPicture?.();
+      } else {
+        store.getState().config.onExitPictureInPicture?.();
+      }
+      viewProps?.onPictureInPictureChange?.(isActive);
+    },
+    // Ahead of the change, so the platform's controls are there as fullscreen opens
+    willEnterFullscreen: () => {
+      if (nativeFullscreen) setNativeControls(true);
+      viewProps?.willEnterFullscreen?.();
+    },
+    willExitFullscreen: () => viewProps?.willExitFullscreen?.(),
+    onFullscreenChange: (isActive: boolean) => {
+      if (nativeFullscreen) {
+        setNativeControls(isActive);
+        commands.syncNativeFullscreen(isActive);
+      }
+      viewProps?.onFullscreenChange?.(isActive);
+    },
+    onLayout: (event: LayoutChangeEvent) => {
+      dispatch({ type: 'SET_VIDEO_LAYOUT', payload: event.nativeEvent.layout });
+      viewProps?.onLayout?.(event);
+    },
+  };
+  // The view adds its listeners again whenever a handler changes, so it gets stable ones
+  const latestView = useRef(viewHandlers);
+  useEffect(() => {
+    latestView.current = viewHandlers;
+  });
+  const viewEvents = useMemo(
     () => ({
-      height: isFullscreen ? state.dimensions.height : undefined,
-      aspectRatio: isFullscreen ? undefined : 16 / 9,
-      backgroundColor: 'black',
-      position: 'absolute' as const,
-      top: 0,
-      left: 0,
-      right: 0,
+      onPictureInPictureChange: (isActive: boolean) => latestView.current.onPictureInPictureChange(isActive),
+      willEnterFullscreen: () => latestView.current.willEnterFullscreen(),
+      willExitFullscreen: () => latestView.current.willExitFullscreen(),
+      onFullscreenChange: (isActive: boolean) => latestView.current.onFullscreenChange(isActive),
+      onLayout: (event: LayoutChangeEvent) => latestView.current.onLayout(event),
     }),
-    [isFullscreen, state.dimensions]
+    []
+  );
+
+  const resizeMode = viewProps?.resizeMode ?? 'contain';
+  useLayoutEffect(() => {
+    dispatch({ type: 'SET_RESIZE_MODE', payload: resizeMode });
+  }, [dispatch, resizeMode]);
+
+  const surfaceTestID = useTestID('surface', viewProps?.testID);
+  const videoStyle = useMemo<ViewStyle>(
+    () =>
+      StyleSheet.flatten([
+        {
+          height: isFullscreen ? getFullscreenHeight(dimensions, enableScreenRotation) : undefined,
+          aspectRatio: isFullscreen ? undefined : 16 / 9,
+          backgroundColor: 'black',
+          position: 'absolute' as const,
+          top: 0,
+          left: 0,
+          right: 0,
+        },
+        viewProps?.style,
+        style,
+      ]) ?? {},
+    [isFullscreen, dimensions, enableScreenRotation, viewProps?.style, style]
   );
 
   return (
     <View
-      onLayout={combineHandlers((e: LayoutChangeEvent) => {
-        const { layout } = e.nativeEvent;
-        dispatch({ type: 'SET_VIDEO_WRAPPER_LAYOUT', payload: layout });
-      }, userOnLayout)}
+      onLayout={onLayout}
+      // On the wrapper, as react-native-video's web player drops `testID`
+      testID={surfaceTestID}
       style={{
-        height: state.videoLayout.height || 'auto',
+        height: videoLayoutHeight || 'auto',
         ...(Platform.OS === 'web' && { height: '100vh' as unknown as number }),
       }}>
       <VideoView
+        ref={attachView}
         player={player}
-        style={StyleSheet.flatten([videoStyle, style])}
-        resizeMode="contain"
-        controls={false}
-        // TextureView keeps the video composable with the toolkit's overlays and animations on Android.
+        resizeMode={resizeMode}
+        controls={nativeFullscreen && nativeControls}
+        pictureInPicture={enablePictureInPicture}
+        fullscreenOrientation={enableScreenRotation ? 'landscape' : 'all'}
+        fullscreenAutorotate
+        // A TextureView on Android, so the video composes with the toolkit's overlays and animations
         surfaceType="texture"
+        // ExoPlayer's own view took the D-pad's focus on Android TV, under the toolkit's controls,
+        // and kept it: they're the ones to focus
+        focusable={false}
+        subtitleStyle={subtitleStyle}
         {...viewProps}
-        onLayout={combineHandlers((e: LayoutChangeEvent) => {
-          const { layout } = e.nativeEvent;
-          dispatch({ type: 'SET_VIDEO_LAYOUT', payload: layout });
-        }, viewProps?.onLayout)}
+        style={videoStyle}
+        {...viewEvents}
+        // The wrapper has the ID, so a test finds the surface once
+        testID={undefined}
       />
     </View>
   );
 };
 
 /**
- * react-native-video v7 can't create a player during server-side rendering (e.g. Next.js), so on
- * web the player is only created once the component has mounted in the browser. Until then a
- * black placeholder keeps the layout stable. On native the player is created immediately.
+ * Plays the source with react-native-video's `VideoPlayer` and `VideoView`, and keeps the toolkit's
+ * stores in step with it: its events go into them, and their playing state, volume and rate go to
+ * the player. `VideoPlayer` renders it.
+ *
+ * On web, react-native-video can't create a player while rendering on the server (Next.js
+ * prerendering, for one), so the player is created once the component mounts in the browser, and
+ * once its SRT subtitle files are converted to WebVTT, with a black placeholder until then.
+ *
+ * @param {VideoSurfaceProps} props - The props for the component.
+ * @returns {React.ReactElement} The video surface.
  */
 export const VideoSurface: FC<VideoSurfaceProps> = (props) => {
-  const [isMounted, setIsMounted] = useState(Platform.OS !== 'web');
-
+  const [mounted, setMounted] = useState(Platform.OS !== 'web');
   useEffect(() => {
-    setIsMounted(true);
+    setMounted(true);
   }, []);
+  const files = useSubtitleFiles(props.source);
 
-  if (!isMounted) {
-    return <View style={[styles.placeholder, props.style]} />;
-  }
-
-  return <VideoSurfaceContent {...props} />;
+  if (!mounted || !files.ready) return <View style={[styles.placeholder, props.style]} />;
+  return <VideoSurfaceContent {...props} playerSource={files.source} />;
 };
 
 const styles = StyleSheet.create({

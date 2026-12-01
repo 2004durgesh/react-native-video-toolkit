@@ -2,7 +2,7 @@
 import { Card, CardHeader, CardContent } from '@/components/ui/card';
 import React, { useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { TimeDisplay, useProgress } from 'react-native-video-toolkit';
+import { TimeDisplay, useVideo } from 'react-native-video-toolkit';
 
 interface TimeDisplayDemoProps {
   title: string;
@@ -23,12 +23,12 @@ const TimeDisplayDemo = ({ title, type }: TimeDisplayDemoProps) => {
 };
 
 export const TimeDisplayExample = () => {
-  const { setDuration, setCurrentTime } = useProgress();
+  const { dispatch } = useVideo();
 
+  // No video plays here, so give the display a duration to show: 5 minutes
   useEffect(() => {
-    setDuration(300); // Set total duration to 5 minutes
-    setCurrentTime(120); // Set current time to 2 minutes
-  }, [setDuration, setCurrentTime]);
+    dispatch({ type: 'SET_DURATION', payload: 300 });
+  }, [dispatch]);
 
   return (
     <View style={styles.container}>

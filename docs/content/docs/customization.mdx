@@ -35,7 +35,7 @@ The `VideoPlayer` component uses a **compound component pattern**, meaning it ex
 ## Theming
 
 The library provides a flexible **theming system** to easily customize colors, fonts, sizing, and other visual elements.
-Custom themes should be of type [`Theme`](./api-reference/types/theme).
+Pass `VideoProvider` a [`ThemeOverrides`](./api-reference/types/theme#themeoverrides): any group or key you leave out keeps its default.
 
 <CodePreviewTabs preview={<ThemeSelectorExample />}>
 
@@ -50,16 +50,28 @@ Custom themes should be of type [`Theme`](./api-reference/types/theme).
 
 </CodePreviewTabs>
 
+### Subtitle style
+
+The theme's `subtitles` group styles the subtitles the player draws. It takes react-native-video's `SubtitleStyle`, with alpha-first colors:
+
+```tsx
+<VideoProvider theme={{ subtitles: { fontScale: 1.2, backgroundColor: '#80000000', edgeType: 'outline' } }}>
+```
+
+Left out, each platform keeps its own style and the viewer's system subtitle settings. See [Style subtitles](./subtitles#style-subtitles).
+
 ## Configuration Options
 
 The `VideoProvider` and `VideoPlayer` accept various props to configure their behavior.
 
 ### VideoProvider Props
 
-| Prop     | Type                                                                 | Required | Default | Description                                         |
-| -------- | -------------------------------------------------------------------- | -------- | ------- | --------------------------------------------------- |
-| `theme`  | [`Theme`](./api-reference/types/theme)                               | No       | –       | Custom theme object for colors, fonts, sizing, etc. |
-| `config` | [`VideoPlayerConfig`](./api-reference/types/video#videoplayerconfig) | No       | –       | Configuration options for player behavior.          |
+| Prop         | Type                                                                           | Required | Default | Description                                                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------ | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`      | [`ThemeOverrides`](./api-reference/types/theme#themeoverrides)                 | No       | –       | Custom theme object for colors, fonts, sizing, etc.                                                                                               |
+| `config`     | [`VideoPlayerConfig`](./api-reference/types/video#videoplayerconfig)           | No       | –       | Configuration options for player behavior.                                                                                                        |
+| `components` | [`Partial<VideoComponents>`](./api-reference/types/components#videocomponents) | No       | –       | Your own sheet, sliders, spinner and press feedback. See [Custom Components](./custom-components).                                                |
+| `portalHost` | `string`                                                                       | No       | –       | Open the settings sheet in a [`VideoPortalHost`](./api-reference/providers/video-provider#videoportalhost) you render, e.g. above your navigator. |
 
 ### Configuration Example
 
@@ -82,37 +94,30 @@ import { VideoPlayer, VideoProvider } from 'react-native-video-toolkit';
 
 ### Custom Tracks Example
 
-Custom tracks replace the audio and quality lists the player reports. react-native-video v7 only supports audio and
-quality selection on web, so these lists are only used there; on iOS and Android the settings menu hides them.
-
 ```tsx
 import { VideoPlayer, VideoProvider } from 'react-native-video-toolkit';
-import type { AudioTrack } from 'react-native-video';
-import type { CustomVideoTrack } from 'react-native-video-toolkit';
+import type { CustomAudioTrack, CustomVideoTrack } from 'react-native-video-toolkit';
 
 // Define your custom tracks
-// On web, selecting a track selects the player track with the same `id`.
-const customAudioTracks: AudioTrack[] = [
-  { id: 'en', label: 'English', language: 'en', selected: true },
-  { id: 'es', label: 'Spanish', language: 'es', selected: false },
-  { id: 'fr', label: 'French', language: 'fr', selected: false },
+// Picking an audio track selects the player's track in its language
+const customAudioTracks: CustomAudioTrack[] = [
+  { label: 'English', language: 'en' },
+  { label: 'Spanish', language: 'es' },
+  { label: 'French', language: 'fr' },
 ];
 
 // CustomVideoTrack provides a user-friendly API:
 // - label: Display name in the UI (e.g., "Auto", "1080p HD")
-// - height: Optional; used to build a label like "720p" when `label` is missing
+// - height: Resolution height in pixels
 const customVideoTracks: CustomVideoTrack[] = [
-  { id: 'auto', label: 'Auto' },
-  { id: '1080', label: '1080p Full HD' },
-  { id: '720', height: 720 },
-  { id: '480', label: '480p SD' },
+  { height: 0, label: 'Auto' },
+  { height: 1080, label: '1080p Full HD' },
+  { height: 720, label: '720p HD' },
+  { height: 480, label: '480p SD' },
 ];
 
-<VideoProvider
-  config={{
-    useCustomAudioTracks: true, // Enable custom audio tracks
-    useCustomVideoTracks: true, // Enable custom video tracks
-  }}>
+// Passing a list replaces the source's own tracks in the settings menu
+<VideoProvider>
   <VideoPlayer
     source={{ uri: 'https://example.com/video.m3u8' }}
     customAudioTracks={customAudioTracks}
@@ -153,7 +158,6 @@ import { StyleSheet } from 'react-native';
 const styles = StyleSheet.create({
   videoPlayer: {
     width: '100%',
-    height: 200,
   },
 });
 ```

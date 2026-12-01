@@ -1,15 +1,26 @@
 import React, { type ReactNode } from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useVideo } from '../../providers';
+import { useVideoSelector } from '../../providers';
 import { BaseButton } from './BaseButton';
+import type { TVFocusTarget } from '../../tv/TVFocus';
 
-interface BaseIconButtonProps {
+export interface BaseIconButtonProps {
   IconComponent?: React.ElementType;
   icon?: ReactNode;
   size?: number;
   color?: string;
   onTap: () => void;
   style?: StyleProp<ViewStyle>;
+  /** Identifies the button in end-to-end tests. */
+  testID?: string;
+  /**
+   * On TV, the name the remote's focus can be sent to this button by, with `useTVFocus().focus()`.
+   * The player's own controls use `'play'`, `'progress'`, `'settings'` and `'upNext'`, so give
+   * yours a name of your own.
+   */
+  tvFocusTarget?: TVFocusTarget;
+  /** What a screen reader announces for the button. */
+  accessibilityLabel?: string;
 }
 
 /**
@@ -27,16 +38,22 @@ export const BaseIconButton = ({
   color,
   onTap,
   style,
+  testID,
+  tvFocusTarget,
+  accessibilityLabel,
 }: BaseIconButtonProps): React.ReactElement => {
-  const {
-    state: { theme },
-  } = useVideo();
+  const theme = useVideoSelector((state) => state.theme);
 
   const iconSize = size ?? theme.iconSizes.md;
   const iconColor = color || theme.colors.iconNormal;
 
   return (
-    <BaseButton onTap={onTap}>
+    <BaseButton
+      onTap={onTap}
+      testID={testID}
+      tvFocusTarget={tvFocusTarget}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}>
       <View style={[styles.iconContainer, style]}>
         {icon ? icon : IconComponent ? <IconComponent size={iconSize} color={iconColor} /> : null}
       </View>

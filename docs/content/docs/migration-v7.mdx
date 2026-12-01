@@ -1,94 +1,135 @@
 ---
 title: Migrating to react-native-video v7
-description: What changes when you upgrade to the toolkit release built on react-native-video v7, and how to update your code.
+description: What changes when you upgrade to the toolkit release built on react-native-video 7, and how to update your code.
 ---
 
-The toolkit is now built on [react-native-video v7](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/fundamentals/intro),
-a rewrite of the library that separates the player from the view. Most toolkit components work as before, but a few
-props, types and behaviors changed. This page lists everything you need to update.
+Toolkit 2.0 plays video with [react-native-video 7](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/fundamentals/intro),
+a rewrite of the library that separates the player from the view. Most components and hooks work as before. This page
+lists what you need to change in your app when you move from toolkit 1.x, which is built on react-native-video 6.
 
 <Callout type="warn">
-  react-native-video v7 is in beta. Audio track and video quality selection are only supported on web, and Apple TV
-  isn't supported yet. If you rely on those, stay on the v6-based toolkit release for now.
+  react-native-video 7 is a release candidate (`7.0.0-rc.0`), and it doesn't build for Apple TV yet. If your app runs on
+  Apple TV, stay on toolkit 1.x for now. Android TV works.
 </Callout>
 
 ## 1. Update dependencies
 
-Install react-native-video v7 and its new peer dependency, `react-native-nitro-modules`:
+Install react-native-video 7 and its new peer dependency, `react-native-nitro-modules`:
 
 ```npm
-npm install react-native-video@7.0.0-beta.11 react-native-nitro-modules
+npm install react-native-video@7.0.0-rc.0 react-native-nitro-modules
 ```
 
-Both contain native code, so **rebuild the app** (run `pod install` first on iOS). A JavaScript reload alone fails
-with _"Failed to get NitroModules"_.
+react-native-video 7 needs React Native 0.84 or later, `react-native-nitro-modules` 0.37.2 or later, and Xcode 16.4
+or later for iOS builds.
 
-If you target web, also pin `@videojs/react` as described in [Installation](/docs/installation#install-dependencies).
+Both packages contain native code, so **rebuild the app** (run `pod install` first on iOS). A JavaScript reload alone
+fails with _"Failed to get NitroModules"_.
 
 ## 2. Update the Expo config plugin
 
-The react-native-video plugin options changed. `enableNotificationControls`, `useExoplayerRtsp` and
-`useExoplayerSmoothStreaming` were removed; `enableBackgroundAudio` and `enableAndroidPictureInPicture` were added.
+The react-native-video plugin options `enableNotificationControls`, `useExoplayerRtsp` and
+`useExoplayerSmoothStreaming` were removed: delete them from your config. `enableBackgroundAudio` and
+`enableAndroidPictureInPicture` stay. A new option, `enableAndroidPlaybackService`, is on by default and registers the
+Android service that background playback and notification controls use.
+
 See [Configure react-native-video](/docs/installation#configure-react-native-video).
 
 ## 3. `source`
 
-`source` now takes react-native-video v7's `VideoConfig` (or just a URL / `require()`). The biggest change is
-subtitles: `textTracks` is now `externalSubtitles`.
+`source` takes react-native-video 7's [`VideoConfig`](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/player/video-player)
+(`uri`, `headers`, `drm`, `bufferConfig`...), or a URL or `require()`d file on its own. On web, `require()` sources
+don't work; use a URL.
+
+Subtitle files move from `textTracks` to `externalSubtitles`:
 
 ```tsx
-// Before (v6)
+// Before (toolkit 1.x)
 import { TextTrackType } from 'react-native-video';
 
 <VideoPlayer
   source={{
-    uri: 'https://example.com/video.mp4',
-    textTracks: [{ title: 'English', language: 'en', type: TextTrackType.VTT, uri: 'https://example.com/en.vtt' }],
+    uri: 'https://cdn.example.com/episode-5.m3u8',
+    headers: { Referer: 'https://player.example.com/' },
+    textTracks: [
+      {
+        title: 'English',
+        language: 'en',
+        type: TextTrackType.VTT,
+        uri: 'https://subs.example.com/episode-5.en.vtt',
+        headers: { Referer: 'https://subs.example.com/' },
+      },
+    ],
   }}
 />;
 
-// After (v7)
+// After (toolkit 2.0)
 <VideoPlayer
   source={{
-    uri: 'https://example.com/video.mp4',
-    externalSubtitles: [{ label: 'English', language: 'en', type: 'vtt', uri: 'https://example.com/en.vtt' }],
+    uri: 'https://cdn.example.com/episode-5.m3u8',
+    headers: { Referer: 'https://player.example.com/' },
+    externalSubtitles: [
+      { label: 'English', language: 'en', type: 'vtt', uri: 'https://subs.example.com/episode-5.en.vtt' },
+    ],
   }}
 />;
 ```
 
-<Callout type="info">
-  v7 loads external subtitles on Android for every source type and injects them into HLS streams on iOS. v6 dropped them
-  on Android and ignored them for HLS on iOS. On web, `require()` sources aren't supported; use a URL.
-</Callout>
+- `title` is now `label`, and `type` is a string: `'vtt'`, `'srt'`, `'ssa'` or `'ass'`.
+- **Files have no `headers` of their own.** The player downloads them with the source's `headers`, the same as the
+  video. A file whose host needs other headers than the stream's doesn't load.
+- **iOS plays only WebVTT files.** If you give SRT files, give iOS a WebVTT version. See
+  [Formats](/docs/subtitles#formats).
 
-## 4. `videoProps` → `viewProps` and `events`
+## 4. `videoProps` → `viewProps`, `events` and `setup`
 
-`videoProps` was spread onto v6's `<Video>` component, which no longer exists. Split it into:
+`videoProps` was spread onto react-native-video 6's `<Video>` component, which no longer exists. Split it into:
 
 - **`viewProps`**: props for react-native-video's [`VideoView`](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/video-view/props)
 - **`events`**: [player event](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/player/events) callbacks
+- **`setup`**: a function that sets each new player's properties, once per source
 
 ```tsx
-// Before (v6)
-<VideoPlayer source={source} videoProps={{ resizeMode: 'cover', onLoad: (e) => console.log(e.duration) }} />
+// Before (toolkit 1.x)
+<VideoPlayer
+  source={source}
+  videoProps={{ resizeMode: 'cover', repeat: true, onLoad: (e) => console.log(e.duration) }}
+/>
 
-// After (v7)
-<VideoPlayer source={source} viewProps={{ resizeMode: 'cover' }} events={{ onLoad: (e) => console.log(e.duration) }} />
+// After (toolkit 2.0)
+<VideoPlayer
+  source={source}
+  viewProps={{ resizeMode: 'cover' }}
+  setup={(player) => {
+    player.loop = true;
+  }}
+  events={{ onLoad: (e) => console.log(e.duration) }}
+/>
 ```
 
-| v6 `videoProps`                           | v7                                                                                                              |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `resizeMode`, `controls`                  | `viewProps.resizeMode` (`'contain'`, `'cover'`, `'stretch'`, `'none'`), `viewProps.controls`                    |
-| `pictureInPicture`                        | `viewProps.pictureInPicture`                                                                                    |
-| `viewType`                                | `viewProps.surfaceType` (`'surface'` or `'texture'`, Android only)                                              |
-| `onLoad`, `onProgress`, `onEnd`, ...      | `events.onLoad`, `events.onProgress`, `events.onEnd`, ...                                                       |
-| `paused`, `volume`, `muted`, `rate`       | Managed by the toolkit. Use [`usePlayback`](./api-reference/hooks/media-hooks), `useVolume`, `usePlaybackRate`. |
-| `repeat`                                  | Set `loop = true` on `useVideo().state.player` once it exists                                                   |
-| `subtitleStyle`, `progressUpdateInterval` | Not available in v7.                                                                                            |
+| `videoProps` in toolkit 1.x                                                   | Toolkit 2.0                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resizeMode`                                                                  | `viewProps.resizeMode` (`'contain'`, `'cover'`, `'stretch'` or `'none'`).                                                                                                                                                              |
+| `viewType`, `useSecureView`                                                   | `viewProps.surfaceType` (`'surface'`, `'texture'` or `'secureSurface'`, Android only).                                                                                                                                                 |
+| `poster`                                                                      | `viewProps.poster`.                                                                                                                                                                                                                    |
+| `onLoad`, `onProgress`, `onEnd`, `onError`, ...                               | `events.onLoad`, `events.onProgress`, `events.onEnd`, `events.onError`, ...                                                                                                                                                            |
+| `paused`, `volume`, `muted`, `rate`                                           | Managed by the toolkit, as before. Use [`usePlayback()`](/docs/api-reference/hooks/media-hooks#useplayback), `useVolume()` and `usePlaybackRate()`.                                                                                    |
+| `progressUpdateInterval`                                                      | `config.progressUpdateInterval` on `VideoProvider`.                                                                                                                                                                                    |
+| `repeat`                                                                      | `player.loop = true` in `setup`.                                                                                                                                                                                                       |
+| `ignoreSilentSwitch`, `mixWithOthers`, `playInBackground`, `playWhenInactive` | The player's `ignoreSilentSwitchMode`, `mixAudioMode`, `playInBackground` and `playWhenInactive`, set in `setup`. On iOS the toolkit sets `ignoreSilentSwitchMode` to `'ignore'`, so audio plays with the silent switch on, as before. |
+| `subtitleStyle`                                                               | `theme.subtitles` on `VideoProvider`. See [Subtitles](#7-subtitles).                                                                                                                                                                   |
+| `textTracks`, `selectedTextTrack`, `selectedAudioTrack`, `selectedVideoTrack` | `source.externalSubtitles` for the files, and [`useSettings()`](/docs/api-reference/hooks/settings-hooks)'s `setTextTrack`, `setAudioTrack` and `setVideoTrack` to pick a track.                                                       |
+| `fullscreen`, `fullscreenOrientation`, `fullscreenAutorotate`                 | The toolkit's fullscreen, as before: `useFullscreen()` and `config.enableScreenRotation`.                                                                                                                                              |
+| `pictureInPicture`                                                            | The toolkit's [`PictureInPictureButton`](/docs/api-reference/components/controls/picture-in-picture-button) and `usePictureInPicture()`.                                                                                               |
+
+<Callout type="info">
+  Fullscreen is still the toolkit's own, so its controls show in fullscreen. Don't use `VideoView`'s native fullscreen
+  (its `enterFullscreen()` method and fullscreen props): it shows none of the toolkit's controls.
+</Callout>
 
 Several event payloads changed shape:
 
-| Event                  | v6 payload                                            | v7 payload                                              |
+| Event                  | react-native-video 6 payload                          | react-native-video 7 payload                            |
 | ---------------------- | ----------------------------------------------------- | ------------------------------------------------------- |
 | `onLoad`               | duration, `naturalSize`, track lists                  | `{ duration, currentTime, width, height, orientation }` |
 | `onProgress`           | `{ currentTime, playableDuration, seekableDuration }` | `{ currentTime, bufferDuration }`                       |
@@ -96,47 +137,155 @@ Several event payloads changed shape:
 | `onError`              | `{ error: { errorString, ... } }`                     | `{ code, message }`                                     |
 | `onPlaybackRateChange` | `{ playbackRate }`                                    | `number`                                                |
 
-Your `events` callbacks run after the toolkit's own handling, so they can't stop it.
+Your `events` callbacks run after the toolkit's own handling, so they can't replace it.
 
 ## 5. `videoRef` → `player`
 
-The store no longer holds a ref to the video component. It holds the v7 player instance as `state.player`:
+react-native-video 7 has no `<Video>` component to hold a ref to, and `state.videoRef` is gone. The store holds the
+player itself as `state.player`, which is `null` until `VideoPlayer` creates it. A new source gets a new player.
+
+Keep using the toolkit's hooks for what they cover, such as seeking and the position. Set player properties in
+`setup`, and read the current player with `useVideoSelector()` for the rest:
 
 ```tsx
-const { state } = useVideo();
+import { Text } from 'react-native';
+import { BaseButton, useProgress, useVideoSelector } from 'react-native-video-toolkit';
 
-// Before (v6)
-state.videoRef?.current?.seek(30);
-const position = await state.videoRef?.current?.getCurrentPosition();
+export const EpisodeButtons = () => {
+  // Before: state.videoRef.current?.seek(90)
+  const { seek } = useProgress();
+  // Before: state.videoRef.current, for what the toolkit doesn't wrap
+  const player = useVideoSelector((state) => state.player);
 
-// After (v7)
-state.player?.seekTo(30);
-const position = state.player?.currentTime;
+  return (
+    <>
+      <BaseButton onTap={() => seek(90)}>
+        <Text style={{ color: 'white' }}>Skip intro</Text>
+      </BaseButton>
+      <BaseButton
+        onTap={() => {
+          if (player) player.loop = true;
+        }}>
+        <Text style={{ color: 'white' }}>Loop</Text>
+      </BaseButton>
+    </>
+  );
+};
 ```
 
-`useDoubleTapGesture` takes the player too: `useDoubleTapGesture({ player: state.player })` instead of
-`{ videoRef }`.
+`useDoubleTapGesture()` and `gestureProps` no longer take a `videoRef`: remove it. The hook seeks the player's own
+video.
 
 ## 6. Tracks
 
 The track types from react-native-video changed shape:
 
-| v6                                 | v7                                   |
-| ---------------------------------- | ------------------------------------ |
-| `{ index, title, language, type }` | `{ id, label, language?, selected }` |
+| react-native-video 6               | react-native-video 7                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------ |
+| `{ index, title, language, type }` | `{ id, label, language?, selected }`, plus `width`, `height` and `bitrate` on video tracks |
 
-- **Turning subtitles off**: v6 used a placeholder track with `index: -1`. In v7, call `setTextTrack(null)`.
-- **Audio and quality**: only supported on web. On iOS and Android `audioTracks` and `videoTracks` from
-  [`useSettings`](./api-reference/hooks/settings-hooks) stay empty, and the settings menu hides them.
-- **`CustomVideoTrack`**: `height` is now optional and only used to build a fallback label. On web, give custom tracks
-  the same `id` as the player's tracks.
-- **`dedupeVideoTracks` / `dedupeLanguageTracks`**: now compare `label` (and `language`) instead of resolution, bitrate
-  or `title`, and no longer drop tracks without a language.
+- **Audio and quality work on every platform.** iOS, Android and web list their audio tracks and qualities, and the
+  settings menu shows them everywhere. iOS lists no qualities for a single video file, such as an MP4. On web the
+  browser has to report them: Safari does, most other browsers don't.
+- **Quality on iOS is a cap.** Picking a quality on iOS caps the resolution and bitrate, and the player can still drop
+  below it when the connection slows. Android plays the exact quality picked.
+- **Choices carry over** to the next video as before: audio and subtitles by language, quality by height. A track's
+  `id` is only valid for the current source, so don't store it.
+- **Turning subtitles off:** call `setTextTrack(null)`.
+- **Custom tracks:** `customAudioTracks` takes [`CustomAudioTrack`](/docs/api-reference/types/video#customaudiotrack)
+  entries, whose fields are all optional. Picking one selects the player's track with the same `id`, else the first in
+  its `language`, else the one with its `label`. A `CustomVideoTrack` selects the player's quality of its `height`.
+- **`dedupeLanguageTracks`** compares `language` and `label`, since tracks have no `title` any more, and keeps tracks
+  without a language. **`dedupeVideoTracks`** groups tracks by `width` and `height` (v7 tracks have no `codecs`).
 
-## 7. Other changes
+## 7. Subtitles
 
-- **iOS silent switch**: audio keeps playing when the silent switch is on, as before. The toolkit sets
-  `ignoreSilentSwitchMode = 'ignore'` on the player.
-- **Server-side rendering (web)**: v7 can't create a player on the server, so `VideoSurface` renders a black
-  placeholder until it mounts in the browser. You don't need `ssr: false` or a dynamic import.
-- **Apple TV**: the v7 beta's iOS pod only declares iOS, so tvOS builds aren't supported yet. Android TV works.
+react-native-video now loads, times and draws subtitles on every platform; the toolkit no longer draws them. It
+still lists the tracks in the settings menu and the subtitles button, and picks one for each new video. To move an app
+that used the toolkit's subtitles:
+
+1. **Move the files** to `source.externalSubtitles`, without per-file `headers` (see [`source`](#3-source)).
+2. **Replace `theme.captions` with `theme.subtitles`.** It takes react-native-video's `SubtitleStyle`, with
+   alpha-first colors (`#AARRGGBB`):
+
+   | `theme.captions` in toolkit 1.x                                                                                                                                                               | `theme.subtitles` in toolkit 2.0                                  |
+   | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+   | `fontSize`                                                                                                                                                                                    | `fontScale`, a multiple of the platform's size.                   |
+   | `color`, `backgroundColor`                                                                                                                                                                    | `foregroundColor`, `backgroundColor`.                             |
+   | `outlineWidth`, `outlineColor`                                                                                                                                                                | `edgeType: 'outline'`, `edgeColor` (Android only).                |
+   | `shadowColor`, `shadowOffset`, `shadowRadius`                                                                                                                                                 | `edgeType: 'dropShadow'`.                                         |
+   | `bottomMargin`                                                                                                                                                                                | `bottomPadding`: added space on Android, a fixed position on iOS. |
+   | `fontFamily`, `fontWeight`, `letterSpacing`, `textTransform`, `lineHeightMultiplier`, `textAlign`, `borderRadius`, `paddingHorizontal`, `paddingVertical`, `position`, `maxWidth`, `maxLines` | No equivalent.                                                    |
+
+   Left as `{}`, the default, each platform keeps its own style and the viewer's system subtitle settings. On web,
+   `theme.subtitles` has no effect: the browser draws subtitles with its `::cue` styles. See
+   [Style subtitles](/docs/subtitles#style-subtitles).
+
+3. **Remove `CaptionsPreview`** from a subtitle style screen. It has no replacement: the player draws subtitles only
+   over the video.
+4. **Remove `<VideoPlayer.Captions>`** from your layout, with its `controlsInset` and `centerControlsInset`. Subtitles
+   no longer move clear of the controls.
+5. **Remove `config.captionRenderer` and `config.onCaptionError`.**
+6. **Rename** `pinCaptionTrack`, the menu slots, the types and the test IDs, as listed in [Renamed](#10-renamed).
+
+Tracks from your files still have `source: 'file'` and their `uri` in `useSettings().textTracks`, so code that finds
+them that way keeps working. The menu's list is now called **Subtitles**.
+
+## 8. Other changes
+
+- **Server-side rendering (web):** react-native-video 7 can't create a player on the server, so the player is created
+  after the page mounts in the browser, and server-rendered HTML has no video until then. You don't need `ssr: false`
+  or a dynamic import.
+- **Apple TV:** react-native-video 7's iOS pod only declares iOS, so tvOS builds aren't supported yet.
+- **Native fullscreen (new, opt-in):** `config.fullscreenMode: 'native'` uses react-native-video's own fullscreen,
+  with the platform's controls; the toolkit's layout, gestures and settings menu don't show in it. The default,
+  `'toolkit'`, keeps fullscreen as before.
+- **`react-native-orientation-director` is optional:** without it, the toolkit's fullscreen still works but doesn't
+  turn the screen. `fullscreenMode: 'native'` doesn't need it.
+
+## 9. Removed
+
+| Removed                                                                                                                                                                | Use instead                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state.videoRef` and the `SET_VIDEO_REF` action                                                                                                                        | `state.player`. See [`videoRef` → `player`](#5-videoref--player).                                                                                    |
+| `videoRef` in `gestureProps` and `useDoubleTapGesture()`                                                                                                               | Nothing: the hook seeks the player's own video.                                                                                                      |
+| Per-file `headers` on subtitle files                                                                                                                                   | The source's `headers`, which the player sends with every file.                                                                                      |
+| `VideoPlayer.Captions` and `CaptionsProps`                                                                                                                             | Nothing: the player draws subtitles.                                                                                                                 |
+| `CaptionsPreview`                                                                                                                                                      | Nothing. Style subtitles with `theme.subtitles`.                                                                                                     |
+| `config.captionRenderer`                                                                                                                                               | Nothing: react-native-video always draws subtitles.                                                                                                  |
+| `config.onCaptionError`, `CaptionError` and `CaptionErrorCode`                                                                                                         | Nothing.                                                                                                                                             |
+| `CaptionsTheme` and `defaultCaptionsTheme`                                                                                                                             | react-native-video's `SubtitleStyle`, for `theme.subtitles`.                                                                                         |
+| `useOrientation()` and the orientation utils (`shouldRotate`, `useShouldRotate`, `detectDeviceType`, `getOptimalConfig`, `getVideoControlsConfig`, `PLATFORM_CONFIGS`) | Fullscreen handles the orientation: `useFullscreen()` and `config.enableScreenRotation`. To lock it yourself, use react-native-orientation-director. |
+| `ThemeProvider`                                                                                                                                                        | `VideoProvider`'s `theme` prop. [`useTheme()`](/docs/api-reference/hooks/provider-hooks#usetheme) stays.                                             |
+| `config.useCustomAudioTracks`, `config.useCustomVideoTracks`                                                                                                           | Pass `customAudioTracks` or `customVideoTracks` to `VideoPlayer`.                                                                                    |
+| `config.enableVolumeControl`                                                                                                                                           | Nothing: it had no effect.                                                                                                                           |
+| The theme's `animations`, and its `iconActive`, `error` and `success` colors                                                                                           | Nothing: the toolkit didn't use them.                                                                                                                |
+| The `SHOW_CONTROLS` and `HIDE_CONTROLS` actions                                                                                                                        | [`useControlsVisibility()`](/docs/api-reference/hooks/media-hooks#usecontrolsvisibility).                                                            |
+| The `SEEK` action                                                                                                                                                      | `useProgress().seek`.                                                                                                                                |
+| The `TOGGLE_FULLSCREEN` action                                                                                                                                         | `useFullscreen()`.                                                                                                                                   |
+| `state.videoWrapperLayout`                                                                                                                                             | Nothing: nothing read it.                                                                                                                            |
+| `useProgress()`'s `setCurrentTime`, `setDuration` and `setPlayableDuration`, and `useBuffering()`'s `setBuffering`                                                     | Nothing: the player sets them. To seek, use `useProgress().seek`.                                                                                    |
+| The settings state's `playbackRate`                                                                                                                                    | `usePlaybackRate()`.                                                                                                                                 |
+| `MenuProvider`                                                                                                                                                         | `Menu.Root`, which provides the menu's context.                                                                                                      |
+| `Menu.Content`'s `side`, `sideOffset`, `align` and `alignOffset`                                                                                                       | Nothing: the `Sheet` places the menu.                                                                                                                |
+| `CommonLayoutStyles`                                                                                                                                                   | Copy the styles you need.                                                                                                                            |
+| `VolumeControl`'s `orientation`                                                                                                                                        | Nothing: the slider is always horizontal.                                                                                                            |
+| The `SubitleProps` type                                                                                                                                                | `SubtitleProps`.                                                                                                                                     |
+
+## 10. Renamed
+
+| Toolkit 1.x                                                                                                             | Toolkit 2.0                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `videoProps`                                                                                                            | `viewProps`, `events` and `setup` (see [above](#4-videoprops--viewprops-events-and-setup))                          |
+| `source.textTracks`                                                                                                     | `source.externalSubtitles`                                                                                          |
+| A track's `title`                                                                                                       | `label`                                                                                                             |
+| A track's `index`                                                                                                       | `id`, valid for the current source only                                                                             |
+| `theme.captions`                                                                                                        | `theme.subtitles`                                                                                                   |
+| `CaptionFile`, `CaptionTrack`                                                                                           | `SubtitleFile`, `SubtitleTrack`                                                                                     |
+| `DefaultLayout`'s `pinCaptionTrack`                                                                                     | `pinSubtitleTrack`                                                                                                  |
+| The `beforeCaptionTracks` and `afterCaptionTracks` slots                                                                | `beforeSubtitleTracks` and `afterSubtitleTracks`                                                                    |
+| The menu's **Captions** list, "No captions available"                                                                   | **Subtitles**, "No subtitles available"                                                                             |
+| Test IDs `video-settings-captions`, `-captions-value`, `-captions-off`, `-captions-<n>`, `video-settings-view-captions` | `video-settings-subtitles`, `-subtitles-value`, `-subtitles-off`, `-subtitles-<n>`, `video-settings-view-subtitles` |
+
+The `video-captions…` test IDs of the toolkit's subtitle layer, and `CaptionsPreview`'s, are gone. See
+[Testing](/docs/testing#the-settings-menu).
