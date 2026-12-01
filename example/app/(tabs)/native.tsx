@@ -27,6 +27,37 @@ const localSubtitles = (
 ).filter((file) => file.uri !== '');
 
 const SOURCES: { title: string; source: VideoPlayerSource }[] = [
+  // Repros for react-native-video 7.0.0-rc.0 bugs on iOS (Android plays both correctly):
+  // - an MP4's subtitle file is skipped ("Operation Stopped") when its host ignores HTTP Range
+  //   requests, as Akamai's does; the same bytes bundled with the app load;
+  // - an HLS source with subtitle files ends at the files' last cue: compare "HLS - Tears of Steel"
+  //   below (bundled files end at 0:31) with this stream without them.
+  {
+    title: 'Repro: MP4 + remote VTT',
+    source: {
+      uri: require('../../../assets/test.mp4'),
+      externalSubtitles: [
+        {
+          label: 'Akamai (ignores Range)',
+          language: 'en',
+          type: 'vtt',
+          uri: 'https://dash.akamaized.net/akamai/test/caption_test/ElephantsDream/ElephantsDream_en.vtt',
+        },
+        {
+          label: 'Same file, bundled',
+          language: 'fr',
+          type: 'vtt',
+          uri: bundled(require('../../assets/subtitles/ElephantsDream_en.vtt')),
+        },
+      ],
+    },
+  },
+  {
+    title: 'Repro: HLS, no subtitle files',
+    source: {
+      uri: 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8',
+    },
+  },
   {
     // WebVTT renditions, CEA-608 captions and a ladder of qualities, all from the stream
     title: 'HLS - Bipbop',
