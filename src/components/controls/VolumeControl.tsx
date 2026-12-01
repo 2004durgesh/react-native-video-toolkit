@@ -1,6 +1,8 @@
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
-import { useVolume } from '../../hooks';
 import { useVideoSelector, useVideoComponents } from '../../providers';
+import { useVideoStore } from '../../providers/VideoProvider';
+import { usePlayerCommands } from '../../providers/PlayerCommands';
 import { useTestID } from '../../utils/testIDs';
 
 export interface VolumeControlProps {
@@ -39,14 +41,35 @@ export const VolumeControl = ({
   testID,
 }: VolumeControlProps): React.ReactElement => {
   const controlTestID = useTestID('volume', testID);
-  const { volume, setVolume } = useVolume();
-  const theme = useVideoSelector((state) => state.theme);
+  const volume = useVideoSelector((state) => state.volume);
+  const themeColors = useVideoSelector((state) => state.theme.colors);
+  const { setVolume } = usePlayerCommands();
+  const store = useVideoStore();
   const { Slider } = useVideoComponents();
 
-  const updateVolume = (newVolume: number) => {
-    setVolume(newVolume);
-    onVolumeChange?.(newVolume);
-  };
+  const onVolumeChangeRef = useRef(onVolumeChange);
+  useEffect(() => {
+    onVolumeChangeRef.current = onVolumeChange;
+  });
+  // In steps of 0.01, so a drag changes the volume (and re-renders) only when the step changes,
+  // not on every frame; and the same function every render, so the slider keeps its gestures
+  const updateVolume = useCallback(
+    (value: number) => {
+      const next = Math.round(value * 100) / 100;
+      if (next === store.getState().volume) return;
+      setVolume(next);
+      onVolumeChangeRef.current?.(next);
+    },
+    [setVolume, store]
+  );
+  const colors = useMemo(
+    () => ({
+      active: progressColor ?? themeColors.sliderTrackActive,
+      inactive: trackColor ?? themeColors.sliderTrackInactive,
+      thumb: themeColors.sliderThumb,
+    }),
+    [progressColor, trackColor, themeColors]
+  );
 
   return (
     <View style={style} testID={controlTestID}>
@@ -59,11 +82,7 @@ export const VolumeControl = ({
         height={height}
         thumbWidth={thumbWidth}
         width={width}
-        colors={{
-          active: progressColor ?? theme.colors.sliderTrackActive,
-          inactive: trackColor ?? theme.colors.sliderTrackInactive,
-          thumb: theme.colors.sliderThumb,
-        }}
+        colors={colors}
       />
     </View>
   );

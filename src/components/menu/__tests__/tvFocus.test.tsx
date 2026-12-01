@@ -83,6 +83,9 @@ describe('the settings menu on TV', () => {
     expect(element('video-settings-close').props.focusable).toBe(true);
     await act(() => fireEvent.press(element('video-settings-close')));
     expect(handle.current!.state.controlsVisible).toBe(false);
+    // The surface took the target as the controls hid, so asking again turns it off for a frame
+    // first: `hasTVPreferredFocus` moves the focus only as it turns on
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     expect(prefersFocus('video-tv-surface')).toBe(true);
     expect(prefersFocus('video-settings-button')).toBe(false);
   });

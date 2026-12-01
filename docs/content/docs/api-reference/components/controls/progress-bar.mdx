@@ -24,16 +24,16 @@ import { ProgressBarUsageExample } from '@/components/examples/controls/progress
 
 ## Props
 
-| Prop          | Type                     | Required | Default              | Description                                                           |
-| ------------- | ------------------------ | -------- | -------------------- | --------------------------------------------------------------------- |
-| `height`      | `number`                 | No       | `4`                  | Height of the progress track (in px).                                 |
-| `thumbWidth`  | `number`                 | No       | `12`                 | Width of the draggable thumb control.                                 |
-| `style`       | `StyleProp<ViewStyle>`   | No       | –                    | Optional styles for the container.                                    |
-| `onSeekStart` | `() => void`             | No       | –                    | Callback fired when the user starts seeking.                          |
-| `onSeekEnd`   | `(time: number) => void` | No       | –                    | Callback fired when the user finishes seeking.                        |
-| `onSeek`      | `(time: number) => void` | No       | –                    | Callback fired when the seek position changes.                        |
-| `segments`    | `ProgressBarSegment[]`   | No       | –                    | Parts of the video to mark on the bar, such as its intro and outro.   |
-| `testID`      | `string`                 | No       | `video-progress-bar` | Identifies the bar in end-to-end tests. See [Testing](/docs/testing). |
+| Prop          | Type                     | Required | Default              | Description                                                                    |
+| ------------- | ------------------------ | -------- | -------------------- | ------------------------------------------------------------------------------ |
+| `height`      | `number`                 | No       | `4`                  | Height of the progress track (in px).                                          |
+| `thumbWidth`  | `number`                 | No       | `12`                 | Width of the draggable thumb control.                                          |
+| `style`       | `StyleProp<ViewStyle>`   | No       | –                    | Optional styles for the container.                                             |
+| `onSeekStart` | `() => void`             | No       | –                    | Callback fired when the user starts seeking.                                   |
+| `onSeekEnd`   | `(time: number) => void` | No       | –                    | Callback fired when the user finishes seeking, with the time in whole seconds. |
+| `onSeek`      | `(time: number) => void` | No       | –                    | Callback fired as a drag reaches each new whole second, with that second.      |
+| `segments`    | `ProgressBarSegment[]`   | No       | –                    | Parts of the video to mark on the bar, such as its intro and outro.            |
+| `testID`      | `string`                 | No       | `video-progress-bar` | Identifies the bar in end-to-end tests. See [Testing](/docs/testing).          |
 
 ---
 
@@ -102,7 +102,8 @@ const MyVideoPlayer = () => {
 
 <Callout type="info">
 
-- With the default slider, the bar follows playback through shared values on the UI thread and doesn't re-render while the video plays. A custom [`Slider`](../../../custom-components#slider) gets the position from `useProgress()` as plain numbers, and re-renders on every progress event.
+- With the default slider, the bar follows playback through shared values on the UI thread and doesn't re-render while the video plays. A custom [`Slider`](../../../custom-components#slider) gets the position as plain numbers, and re-renders on every progress event while it shows. Inside controls that have faded out, it holds its position until they show again.
+- Dragging seeks as the thumb moves, at most every 150 ms, and once more where the drag ends. While you drag, the bar stays under your finger rather than following playback.
 - When sliding starts, `showControls()` is called so the UI remains visible during scrubbing.
 - Use `onSeekStart`, `onSeek`, and `onSeekEnd` callbacks to track user interactions.
 - Colors adapt automatically using the player's theme (`sliderTrackActive` for progress, `sliderTrackInactive` for track).

@@ -23,6 +23,7 @@ import type { CustomAudioTrack, CustomVideoTrack, VideoPlayerSource } from '../.
 import { useTestID } from '../../utils/testIDs';
 import { useSubtitleTracks } from '../../subtitles/useSubtitleTracks';
 import { useSubtitleFiles } from '../../subtitles/useSubtitleFiles';
+import { useSameData } from '../../utils/sameData';
 
 /** `VideoView`'s props that `VideoPlayer` passes on: all but `player`. */
 export type VideoSurfaceViewProps = Partial<Omit<VideoViewProps, 'player'>>;
@@ -104,7 +105,11 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
   const nativeFullscreen = useVideoSelector((state) => state.config.fullscreenMode === 'native');
   // The platform's controls while in native fullscreen, where the toolkit's own don't show
   const [nativeControls, setNativeControls] = useState(false);
-  const dimensions = useVideoSelector((state) => state.dimensions);
+  // The height alone, and only in fullscreen: the window's size changes on every rotation (and every
+  // resize on web), and a new style re-sends every prop to the native view
+  const fullscreenHeight = useVideoSelector((state) =>
+    isToolkitFullscreen(state) ? getFullscreenHeight(state.dimensions, state.config.enableScreenRotation) : undefined
+  );
   const videoLayoutHeight = useVideoSelector((state) => state.videoLayout.height);
   // Writes the position straight to the store: subscribing through `useProgress()` would
   // re-render the video on every progress event
@@ -141,26 +146,18 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
    * listed as the player reports them.
    */
   const startSource = () => {
-    dispatch({ type: 'SET_ENDED', payload: false });
-    dispatch({ type: 'SET_DURATION', payload: 0 });
-    dispatch({ type: 'SET_ERROR', payload: null });
-    dispatch({ type: 'SET_NATURAL_SIZE', payload: { width: 0, height: 0 } });
+    dispatch({ type: 'START_SOURCE' });
     progressStore.update({ currentTime: 0, playableDuration: 0 });
     tracks.startSource();
     subtitleTracks.startSource();
   };
 
   const handleLoad = (data: OnLoadData) => {
-    dispatch({ type: 'SET_DURATION', payload: knownDuration(data.duration) });
-    dispatch({ type: 'SET_BUFFERING', payload: false });
-    // Playing state outlives a source: the previous one ending pauses it, so a new source would start paused
-    dispatch({ type: 'SET_ENDED', payload: false });
-    const naturalSize = naturalSizeOf(data);
-    dispatch({ type: 'SET_NATURAL_SIZE', payload: naturalSize });
+    dispatch({ type: 'LOADED', payload: { duration: knownDuration(data.duration) } });
     if (store.getState().config.autoPlay) commands.setPlaying(true);
     // A play() from before the media was ready doesn't stick on every platform
     if (store.getState().isPlaying) player.play();
-    tracks.onLoad(naturalSize.height);
+    tracks.onLoad(naturalSizeOf(data).height);
     subtitleTracks.onLoad();
   };
 
@@ -299,16 +296,17 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
   );
 
   const resizeMode = viewProps?.resizeMode ?? 'contain';
-  useLayoutEffect(() => {
-    dispatch({ type: 'SET_RESIZE_MODE', payload: resizeMode });
-  }, [dispatch, resizeMode]);
 
   const surfaceTestID = useTestID('surface', viewProps?.testID);
+  // By content, as apps often pass these inline: a new object re-sends every prop to the native view
+  const sameViewProps = useSameData(viewProps);
+  const viewStyle = sameViewProps?.style;
+  const surfaceStyle = useSameData(style);
   const videoStyle = useMemo<ViewStyle>(
     () =>
       StyleSheet.flatten([
         {
-          height: isFullscreen ? getFullscreenHeight(dimensions, enableScreenRotation) : undefined,
+          height: fullscreenHeight,
           aspectRatio: isFullscreen ? undefined : 16 / 9,
           backgroundColor: 'black',
           position: 'absolute' as const,
@@ -316,10 +314,10 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
           left: 0,
           right: 0,
         },
-        viewProps?.style,
-        style,
+        viewStyle,
+        surfaceStyle,
       ]) ?? {},
-    [isFullscreen, dimensions, enableScreenRotation, viewProps?.style, style]
+    [isFullscreen, fullscreenHeight, viewStyle, surfaceStyle]
   );
 
   return (
@@ -345,7 +343,7 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
         // and kept it: they're the ones to focus
         focusable={false}
         subtitleStyle={subtitleStyle}
-        {...viewProps}
+        {...sameViewProps}
         style={videoStyle}
         {...viewEvents}
         // The wrapper has the ID, so a test finds the surface once

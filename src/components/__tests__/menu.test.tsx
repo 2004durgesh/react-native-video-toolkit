@@ -465,7 +465,13 @@ describe('settings menu', () => {
     await press('video-settings-audio-1');
     await tap('video-settings-close');
     expect(titleStyle()).toBe(before);
+    // Nor as it goes fullscreen: only the padded groups around the controls read that
     await act(() => handle.current!.video.dispatch({ type: 'SET_FULLSCREEN', payload: true }));
+    expect(titleStyle()).toBe(before);
+    // What the layout reads still re-renders it
+    await act(() =>
+      handle.current!.video.dispatch({ type: 'INITIALIZE', payload: { config: { enableFullscreen: false } } })
+    );
     expect(titleStyle()).not.toBe(before);
   });
 });

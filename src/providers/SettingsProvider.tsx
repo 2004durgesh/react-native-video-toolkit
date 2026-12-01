@@ -62,24 +62,38 @@ const initialSettingsState: SettingsProviderState = {
   textTracks: [],
 };
 
+/**
+ * The same list: the same array, or both empty. Lists aren't compared by content, as a selected
+ * track is found in its list by identity.
+ */
+const sameList = (a: readonly unknown[], b: readonly unknown[]) => a === b || (a.length === 0 && b.length === 0);
+
+/** Every action returns the current state when it changes nothing, so no consumer re-renders. */
 function settingsReducer(state: SettingsProviderState, action: SettingsAction): SettingsProviderState {
+  const set = <K extends keyof SettingsProviderState>(
+    key: K,
+    value: SettingsProviderState[K]
+  ): SettingsProviderState => (Object.is(state[key], value) ? state : { ...state, [key]: value });
   switch (action.type) {
     case 'SET_VIDEO_TRACK':
-      return { ...state, videoTrack: action.payload };
-    case 'SET_AVAILABLE_VIDEO_TRACKS':
-      return { ...state, videoTracks: action.payload, isCustomVideoList: action.custom ?? state.isCustomVideoList };
+      return set('videoTrack', action.payload);
+    case 'SET_AVAILABLE_VIDEO_TRACKS': {
+      const isCustomVideoList = action.custom ?? state.isCustomVideoList;
+      if (sameList(action.payload, state.videoTracks) && isCustomVideoList === state.isCustomVideoList) return state;
+      return { ...state, videoTracks: action.payload, isCustomVideoList };
+    }
     case 'SET_AUDIO_TRACK':
-      return { ...state, audioTrack: action.payload };
+      return set('audioTrack', action.payload);
     case 'SET_AVAILABLE_AUDIO_TRACKS':
-      return { ...state, audioTracks: action.payload };
+      return sameList(action.payload, state.audioTracks) ? state : { ...state, audioTracks: action.payload };
     case 'SET_TEXT_TRACK':
-      return { ...state, textTrack: action.payload };
+      return set('textTrack', action.payload);
     case 'SET_AVAILABLE_TEXT_TRACKS':
-      return { ...state, textTracks: action.payload };
+      return sameList(action.payload, state.textTracks) ? state : { ...state, textTracks: action.payload };
     case 'OPEN_SETTINGS_SHEET':
-      return { ...state, isSettingsMenuVisible: true };
+      return set('isSettingsMenuVisible', true);
     case 'CLOSE_SETTINGS_SHEET':
-      return { ...state, isSettingsMenuVisible: false };
+      return set('isSettingsMenuVisible', false);
     default:
       return state;
   }
@@ -93,6 +107,27 @@ export const SettingsContext = createContext<
     }
   | undefined
 >(undefined);
+
+/** The settings without the menu's open state: the tracks, and what's selected. @internal */
+export type TrackSettingsState = Omit<SettingsProviderState, 'isSettingsMenuVisible'>;
+
+/**
+ * The tracks part of the settings. Its value changes only as the tracks or the selections do, not as
+ * the menu opens and closes, so the video's own track handling doesn't re-render then.
+ * @internal
+ */
+export const TrackSettingsContext = createContext<
+  { state: TrackSettingsState; dispatch: Dispatch<SettingsAction> } | undefined
+>(undefined);
+
+/** @internal */
+export const useTrackSettingsContext = () => {
+  const context = useContext(TrackSettingsContext);
+  if (context === undefined) {
+    throw new Error('This hook must be used within a VideoProvider');
+  }
+  return context;
+};
 
 /** @internal */
 interface MenuOpenState {
@@ -118,8 +153,20 @@ export const SettingsProvider: FC<{
   const [state, dispatch] = useReducer(settingsReducer, initialSettingsState);
   // Memoized, so a VideoProvider render with no settings change doesn't re-render every consumer
   const value = useMemo(() => ({ state, dispatch }), [state]);
+  const { videoTrack, videoTracks, isCustomVideoList, audioTrack, audioTracks, textTrack, textTracks } = state;
+  const tracks = useMemo(
+    () => ({
+      state: { videoTrack, videoTracks, isCustomVideoList, audioTrack, audioTracks, textTrack, textTracks },
+      dispatch,
+    }),
+    [videoTrack, videoTracks, isCustomVideoList, audioTrack, audioTracks, textTrack, textTracks]
+  );
 
-  return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
+  return (
+    <SettingsContext.Provider value={value}>
+      <TrackSettingsContext.Provider value={tracks}>{children}</TrackSettingsContext.Provider>
+    </SettingsContext.Provider>
+  );
 };
 
 /**

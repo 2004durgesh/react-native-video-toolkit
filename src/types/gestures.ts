@@ -1,8 +1,8 @@
 import type {
   GestureTouchEvent,
-  LongPressGestureEvent,
+  LongPressGestureFinalizeEvent,
   PanGestureActiveEvent,
-  TapGestureEvent,
+  TapGestureDeactivateEvent,
 } from 'react-native-gesture-handler';
 
 /**
@@ -70,7 +70,7 @@ export interface UseSingleTapGestureProps extends GestureEnabledProps {
   /**
    * A callback function that is called when a single tap gesture is performed anywhere on the player.
    */
-  onSingleTap?: (e: TapGestureEvent) => void;
+  onSingleTap?: (e: TapGestureDeactivateEvent) => void;
 }
 
 /**
@@ -85,7 +85,7 @@ export interface UseLongPressGestureProps extends GestureEnabledProps {
   /**
    * A callback function that is called when a long press gesture ends.
    */
-  onLongPressEnd?: (e: LongPressGestureEvent) => void;
+  onLongPressEnd?: (e: LongPressGestureFinalizeEvent) => void;
 }
 
 /**

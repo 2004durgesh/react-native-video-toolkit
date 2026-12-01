@@ -62,28 +62,36 @@ export interface DefaultLayoutProps {
  */
 const FadingControls = ({
   offsetY = 0,
+  hideWhileBuffering = false,
+  padded = false,
   style,
   testID,
   children,
 }: {
   /** How far the group slides out when hidden. */
   offsetY?: number;
+  /**
+   * Also hides the group while buffering, behind the spinner. It stays mounted, so a buffer doesn't
+   * rebuild its buttons.
+   */
+  hideWhileBuffering?: boolean;
+  /**
+   * Pads the group, more in fullscreen. Read here rather than by the layout, so going fullscreen
+   * re-renders the group but not the controls in it.
+   */
+  padded?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   children: ReactNode;
 }) => {
-  const shown = useVideoSelector((state) => state.controlsVisible);
+  const shown = useVideoSelector((state) => state.controlsVisible && !(hideWhileBuffering && state.buffering));
+  const fullscreen = useVideoSelector((state) => padded && isToolkitFullscreen(state));
+  const padding = padded ? (fullscreen ? layoutStyles.paddingFullscreen : layoutStyles.padding) : null;
   return (
-    <Fade shown={shown} offsetY={offsetY} style={style} testID={testID}>
+    <Fade shown={shown} offsetY={offsetY} style={[style, padding]} testID={testID}>
       {children}
     </Fade>
   );
-};
-
-/** Renders the children only while not buffering, reading `buffering` itself so the layout doesn't. */
-const UnlessBuffering = ({ children }: { children: ReactNode }) => {
-  const buffering = useVideoSelector((state) => state.buffering);
-  return buffering ? null : <>{children}</>;
 };
 
 /**
@@ -114,14 +122,13 @@ export const DefaultLayout: FC<DefaultLayoutProps> = ({
   const playIconSize = useVideoSelector((state) => state.theme.iconSizes.lg);
   const enablePictureInPicture = useVideoSelector((state) => state.config.enablePictureInPicture);
   const enableFullscreen = useVideoSelector((state) => state.config.enableFullscreen);
-  const fullscreen = useVideoSelector(isToolkitFullscreen);
   // IDs for end-to-end tests start with the player's `testID`: `video-controls-top`
   const id = usePlayerTestID();
 
   return (
     <DevProfiler id="DefaultLayout">
       <>
-        <View style={[styles.baseStyle, { pointerEvents: 'box-none' }]}>
+        <View style={[styles.baseStyle, styles.passTouches]}>
           {scrim ? (
             <VideoPlayer.Overlay
               withControls
@@ -133,17 +140,12 @@ export const DefaultLayout: FC<DefaultLayoutProps> = ({
             />
           ) : null}
           <VideoPlayer.Controls>
-            <View
-              style={[layoutStyles.column, { height: '100%', paddingHorizontal: 15 }]}
-              testID={`${id}-controls-area`}>
+            <View style={[layoutStyles.column, layoutStyles.controlsArea]} testID={`${id}-controls-area`}>
               <FadingControls
                 offsetY={-50}
+                padded
                 testID={`${id}-controls-top`}
-                style={[
-                  layoutStyles.topControls,
-                  layoutStyles.row,
-                  { padding: fullscreen ? 20 : 10, justifyContent: 'space-between' },
-                ]}>
+                style={[layoutStyles.topControls, layoutStyles.row, layoutStyles.spaceBetween]}>
                 <View style={[layoutStyles.row, styles.titleRow]}>
                   {slots?.beforeTitle && slots.beforeTitle}
                   <View style={styles.titleColumn}>
@@ -167,31 +169,21 @@ export const DefaultLayout: FC<DefaultLayoutProps> = ({
                 </View>
               </FadingControls>
               <View style={layoutStyles.centerControls}>
-                <FadingControls testID={`${id}-controls-center`}>
-                  <UnlessBuffering>
-                    {/* On TV, left and right stay on the centre controls rather than leaving the player */}
-                    <View
-                      style={layoutStyles.row}
-                      collapsable={false}
-                      {...(PlatformUtils.isTV() ? TRAP_FOCUS_HORIZONTAL : null)}>
-                      {slots?.beforeCenterPlayButton && slots.beforeCenterPlayButton}
-                      <DevProfiler id="PlayButton">
-                        <VideoPlayer.PlayButton size={playIconSize} />
-                      </DevProfiler>
-                      {slots?.afterCenterPlayButton && slots.afterCenterPlayButton}
-                    </View>
-                  </UnlessBuffering>
+                <FadingControls hideWhileBuffering testID={`${id}-controls-center`}>
+                  {/* On TV, left and right stay on the centre controls rather than leaving the player */}
+                  <View
+                    style={layoutStyles.row}
+                    collapsable={false}
+                    {...(PlatformUtils.isTV() ? TRAP_FOCUS_HORIZONTAL : null)}>
+                    {slots?.beforeCenterPlayButton && slots.beforeCenterPlayButton}
+                    <DevProfiler id="PlayButton">
+                      <VideoPlayer.PlayButton size={playIconSize} />
+                    </DevProfiler>
+                    {slots?.afterCenterPlayButton && slots.afterCenterPlayButton}
+                  </View>
                 </FadingControls>
               </View>
-              <FadingControls
-                offsetY={50}
-                testID={`${id}-controls-bottom`}
-                style={[
-                  layoutStyles.bottomControls,
-                  {
-                    padding: fullscreen ? 20 : 10,
-                  },
-                ]}>
+              <FadingControls offsetY={50} padded testID={`${id}-controls-bottom`} style={layoutStyles.bottomControls}>
                 <View style={[layoutStyles.column]}>
                   {slots?.beforeProgressBar && slots.beforeProgressBar}
                   <DevProfiler id="ProgressBar">
@@ -235,7 +227,7 @@ export const DefaultLayout: FC<DefaultLayoutProps> = ({
           </VideoPlayer.Controls>
         </View>
         {/* The spinner shows itself only while buffering */}
-        <View style={[styles.baseStyle, { pointerEvents: 'none' }]}>
+        <View style={[styles.baseStyle, styles.noTouches]}>
           <VideoPlayer.LoadingSpinner />
         </View>
       </>
@@ -264,6 +256,10 @@ const layoutStyles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   column: { flexDirection: 'column' },
   spacer: { flex: 1 },
+  spaceBetween: { justifyContent: 'space-between' },
+  padding: { padding: 10 },
+  paddingFullscreen: { padding: 20 },
+  controlsArea: { height: '100%', paddingHorizontal: 15 },
 });
 
 const styles = StyleSheet.create({
@@ -282,4 +278,6 @@ const styles = StyleSheet.create({
   titleColumn: {
     flexShrink: 1,
   },
+  passTouches: { pointerEvents: 'box-none' },
+  noTouches: { pointerEvents: 'none' },
 });

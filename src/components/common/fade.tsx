@@ -1,6 +1,6 @@
-import React, { type ReactNode } from 'react';
+import React, { createContext, useContext, type ReactNode } from 'react';
 import { StyleSheet, View, type ViewProps, type ViewStyle } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, { type CSSStyle } from 'react-native-reanimated';
 import { ControlsFocusableContext } from '../../tv/TVFocus';
 import { PlatformUtils } from '../../utils/platform';
 
@@ -17,6 +17,35 @@ export interface FadeProps extends Pick<ViewProps, 'style' | 'testID' | 'onLayou
   children?: ReactNode;
 }
 
+/**
+ * Whether every `Fade` around a component is shown. Left out of the portal bridge on purpose: a
+ * sheet shows whether or not the controls behind it do.
+ * @internal
+ */
+const FadeShownContext = createContext(true);
+
+/**
+ * Whether the component can be seen: `false` inside a faded-out `Fade`, such as hidden controls.
+ * Something that changes often, like the time, can skip updates until it shows again.
+ * @internal
+ */
+export const useFadeShown = (): boolean => useContext(FadeShownContext);
+
+/** Shown only while the `Fade`s around this one are, so nested fades hide what's in them. */
+const NestedShown = ({ shown, children }: { shown: boolean; children?: ReactNode }) => {
+  const visible = useContext(FadeShownContext) && shown;
+  const focusable = useContext(ControlsFocusableContext) && shown;
+  return (
+    <FadeShownContext.Provider value={visible}>
+      {PlatformUtils.isTV() ? (
+        <ControlsFocusableContext.Provider value={focusable}>{children}</ControlsFocusableContext.Provider>
+      ) : (
+        children
+      )}
+    </FadeShownContext.Provider>
+  );
+};
+
 const touchStyles = StyleSheet.create({
   'box-none': { pointerEvents: 'box-none' },
   'auto': { pointerEvents: 'auto' },
@@ -29,25 +58,30 @@ const touchStyles = StyleSheet.create({
  */
 const fadeAccessibility = (shown: boolean): ViewProps => (shown ? {} : { 'aria-hidden': true });
 
+// A CSS transition on the native view: the UI thread animates each change of the style, with no
+// worklet to rebuild as the content shows and hides. The curve is EASING, which is CSS's `ease`.
+const nativeTransition: CSSStyle<ViewStyle> = {
+  transitionProperty: ['opacity', 'transform'],
+  transitionDuration: DURATION,
+  transitionTimingFunction: 'ease',
+};
+
+// Created rather than `Animated.View`, whose style type doesn't take CSS transitions
+const AnimatedView = Animated.createAnimatedComponent(View);
+
 const NativeFade = ({ shown, offsetY = 0, touches = 'box-none', style, children, ...props }: FadeProps) => {
-  const fadeStyle = useAnimatedStyle(() => {
-    const timing = { duration: DURATION, easing: Easing.bezierFn(...EASING) };
-    return {
-      opacity: withTiming(shown ? 1 : 0, timing),
-      transform: [{ translateY: withTiming(shown ? 0 : offsetY, timing) }],
-    };
-  });
   return (
-    <Animated.View
-      style={[style, fadeStyle, touchStyles[shown ? touches : 'none']]}
+    <AnimatedView
+      style={[
+        style,
+        { opacity: shown ? 1 : 0, transform: [{ translateY: shown ? 0 : offsetY }] },
+        nativeTransition,
+        touchStyles[shown ? touches : 'none'],
+      ]}
       {...props}
       {...fadeAccessibility(shown)}>
-      {PlatformUtils.isTV() ? (
-        <ControlsFocusableContext.Provider value={shown}>{children}</ControlsFocusableContext.Provider>
-      ) : (
-        children
-      )}
-    </Animated.View>
+      <NestedShown shown={shown}>{children}</NestedShown>
+    </AnimatedView>
   );
 };
 
@@ -69,7 +103,7 @@ const WebFade = ({ shown, offsetY = 0, touches = 'box-none', style, children, ..
     ]}
     {...props}
     {...fadeAccessibility(shown)}>
-    {children}
+    <NestedShown shown={shown}>{children}</NestedShown>
   </View>
 );
 

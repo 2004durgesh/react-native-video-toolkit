@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -27,15 +28,8 @@ import { BaseIconButton } from '../common';
 import { useVideoSelector, useVideoComponents } from '../../providers';
 import { MenuOpenStateContext } from '../../providers/SettingsProvider';
 import { ContextBridge, useBridgedContexts } from '../../providers/ContextBridge';
-import Animated, {
-  useAnimatedStyle,
-  withTiming,
-  FadeIn,
-  FadeInRight,
-  FadeOutLeft,
-  LayoutAnimationConfig,
-} from 'react-native-reanimated';
-import { PlatformUtils, webSafeAnimation, webDependencies } from '../../utils/platform';
+import Animated, { FadeIn, FadeInRight, FadeOutLeft, LayoutAnimationConfig, ZoomIn } from 'react-native-reanimated';
+import { PlatformUtils, webSafeAnimation } from '../../utils/platform';
 import { useTestID } from '../../utils/testIDs';
 import {
   ControlsFocusableContext,
@@ -209,7 +203,6 @@ export const useMenuContext = (): MenuContextType => {
 const AnimatedView = Animated.createAnimatedComponent(View);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-const IS_WEB = PlatformUtils.isWeb();
 const IS_TV = PlatformUtils.isTV();
 
 /** A view id like `playbackRate` read as a title: "playback Rate", which the header capitalizes. */
@@ -228,29 +221,38 @@ const MenuRoot = ({
 }: MenuRootProps): ReactElement => {
   const [ownOpen, setOwnOpen] = useState(false);
   const isOpen = open ?? ownOpen;
-  const setOpen = (next: boolean): void => {
-    if (open === undefined) setOwnOpen(next);
-    onOpenChange?.(next);
-  };
-  const close = (): void => setOpen(false);
 
   const [stack, setStack] = useState<MenuView[]>([{ id: initialView }]);
   const current = stack[stack.length - 1] ?? { id: initialView };
   const [returnedFrom, setReturnedFrom] = useState<string | null>(null);
 
-  const navigateTo = (viewId: string, viewTitle?: string): void => {
+  // The functions read the latest props and stack, so they stay the same across renders: the context
+  // value then changes only with what it shows, and the rows and buttons keep their gestures
+  const latest = useRef({ open, onOpenChange, stack });
+  useEffect(() => {
+    latest.current = { open, onOpenChange, stack };
+  });
+  const setOpen = useCallback((next: boolean): void => {
+    if (latest.current.open === undefined) setOwnOpen(next);
+    latest.current.onOpenChange?.(next);
+  }, []);
+  const close = useCallback((): void => setOpen(false), [setOpen]);
+  const openMenu = useCallback((): void => setOpen(true), [setOpen]);
+
+  const navigateTo = useCallback((viewId: string, viewTitle?: string): void => {
     setReturnedFrom(null);
     setStack((prev) => [...prev, { id: viewId, title: viewTitle }]);
-  };
+  }, []);
 
-  const goBack = (): void => {
-    if (stack.length > 1) {
-      setReturnedFrom(current.id);
+  const goBack = useCallback((): void => {
+    const views = latest.current.stack;
+    if (views.length > 1) {
+      setReturnedFrom(views[views.length - 1]!.id);
       setStack((prev) => prev.slice(0, -1));
     } else {
       close();
     }
-  };
+  }, [close]);
 
   // Back to the first view when the menu closes, so it reopens there. Done during render: an effect
   // would first commit a render with the old stack.
@@ -267,14 +269,12 @@ const MenuRoot = ({
   // listener is added a frame late, after the sheet's own (the default sheet closes on Back), so it
   // runs first. As the menu closes, the remote goes back into the player.
   const tvFocus = useContext(TVFocusContext);
-  const goBackRef = useRef(goBack);
-  goBackRef.current = goBack;
   useEffect(() => {
     if (!IS_TV || !isOpen) return;
     let back: { remove: () => void } | null = null;
     const frame = requestAnimationFrame(() => {
       back = BackHandler.addEventListener('hardwareBackPress', () => {
-        goBackRef.current();
+        goBack();
         return true;
       });
     });
@@ -283,24 +283,28 @@ const MenuRoot = ({
       back?.remove();
       tvFocus?.returnFocus();
     };
-  }, [isOpen, tvFocus]);
+  }, [isOpen, tvFocus, goBack]);
+
+  const openState = useMemo(() => ({ open: isOpen, setOpen }), [isOpen, setOpen]);
+  const currentTitle = current.title ?? (stack.length === 1 ? title : titleFromViewId(current.id));
+  const menu = useMemo(
+    () => ({
+      closeSettings: close,
+      openSettings: openMenu,
+      isSettingsMenuVisible: isOpen,
+      navigationStack: stack.map((view) => view.id),
+      navigateTo,
+      goBack,
+      currentView: current.id,
+      currentTitle,
+      returnedFrom,
+    }),
+    [close, openMenu, isOpen, stack, navigateTo, goBack, current.id, currentTitle, returnedFrom]
+  );
 
   return (
-    <MenuOpenStateContext.Provider value={{ open: isOpen, setOpen }}>
-      <MenuContext.Provider
-        value={{
-          closeSettings: close,
-          openSettings: () => setOpen(true),
-          isSettingsMenuVisible: isOpen,
-          navigationStack: stack.map((view) => view.id),
-          navigateTo,
-          goBack,
-          currentView: current.id,
-          currentTitle: current.title ?? (stack.length === 1 ? title : titleFromViewId(current.id)),
-          returnedFrom,
-        }}>
-        {children}
-      </MenuContext.Provider>
+    <MenuOpenStateContext.Provider value={openState}>
+      <MenuContext.Provider value={menu}>{children}</MenuContext.Provider>
     </MenuOpenStateContext.Provider>
   );
 };
@@ -499,17 +503,31 @@ const MenuItem = ({
     if (takesTVFocus) requestTVFocus(itemRef.current);
   }, [takesTVFocus]);
 
+  // Cleared if the row goes first, so it can't close a menu that has closed and opened again since
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    },
+    []
+  );
   const handlePress = (): void => {
     onPress?.(value);
     if (navTo) {
       ctxNavigate(navTo, title ?? (typeof children === 'string' ? children : undefined));
     } else if (autoClose) {
       // Let the press feedback finish before the sheet closes.
-      setTimeout(closeSettings, 300);
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+      closeTimer.current = setTimeout(closeSettings, 300);
     }
   };
 
   const resting = StyleSheet.flatten(style)?.backgroundColor ?? theme.colors.menuBackground;
+  // The same object while the colours stay, as a new one makes Reanimated re-apply the styles
+  const feedbackStyle = useMemo(
+    () => pressFeedbackStyle(resting, theme.colors.ripple, 0.97, 100),
+    [resting, theme.colors.ripple]
+  );
 
   const renderChildren = (): ReactNode => {
     if (typeof children === 'string') {
@@ -531,12 +549,7 @@ const MenuItem = ({
         tvProps?.onBlur?.(event);
         onBlur?.(event);
       }}
-      style={[
-        styles.item,
-        style,
-        pressFeedbackStyle(resting, theme.colors.ripple, 0.97, 100),
-        tv.focused && { backgroundColor: theme.colors.tvFocus },
-      ]}
+      style={[styles.item, style, feedbackStyle, tv.focused && { backgroundColor: theme.colors.tvFocus }]}
       {...props}>
       {renderChildren()}
     </AnimatedPressable>
@@ -596,14 +609,6 @@ const CheckRow = ({
   kind: 'checkbox' | 'radio';
 }): ReactElement => {
   const theme = useVideoSelector((state) => state.theme);
-  // The worklet animates to the new scale on the UI thread whenever `checked` changes. The first
-  // render applies the end value without animating.
-  const checkAnimatedStyle = useAnimatedStyle(
-    () => ({
-      transform: [{ scale: withTiming(checked ? 1 : 0, { duration: 150 }) }],
-    }),
-    webDependencies([checked])
-  );
 
   return (
     <MenuItem
@@ -616,16 +621,17 @@ const CheckRow = ({
       {...props}>
       <View style={styles.radioItem}>
         <Text style={[styles.itemText, { color: theme.colors.menuText }, textStyle]}>{children}</Text>
-        <AnimatedView style={IS_WEB ? undefined : checkAnimatedStyle}>
-          {checked ? (
+        {/* The check grows in as it appears: an entering animation rather than a style worklet per row */}
+        {checked ? (
+          <AnimatedView entering={webSafeAnimation(ZoomIn.duration(150))}>
             <Check
               size={theme.iconSizes.sm}
               fill={theme.colors.iconNormal}
               shadow={false}
               style={[styles.radioIndicator]}
             />
-          ) : null}
-        </AnimatedView>
+          </AnimatedView>
+        ) : null}
       </View>
     </MenuItem>
   );

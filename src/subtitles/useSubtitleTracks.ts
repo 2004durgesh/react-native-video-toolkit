@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TextTrack, VideoPlayer } from 'react-native-video';
-import { useSettings } from '../hooks/settings/useSettings';
+import { useTrackSettings } from '../tracks/useTrackSettings';
 import { dedupeLanguageTracks } from '../tracks/dedupe';
 import { OFF_TEXT_TRACK, isOffTrack, pickTextTrack } from '../tracks/selection';
 import type { SubtitleFile, SubtitleTrack } from '../tracks/types';
@@ -52,7 +52,7 @@ const isSameList = (a: readonly SubtitleTrack[], b: readonly SubtitleTrack[]) =>
  * @internal
  */
 export const useSubtitleTracks = (player: VideoPlayer, source: VideoPlayerSource) => {
-  const { textTrack, textTracks, setAvailableTextTracks, setTextTrack } = useSettings();
+  const { textTrack, textTracks, setAvailableTextTracks, setTextTrack } = useTrackSettings();
   // Selecting a track throws until the player has loaded its source. The state re-runs the
   // selection then; the ref is current before that render.
   const [loadedPlayer, setLoadedPlayer] = useState<VideoPlayer | null>(null);

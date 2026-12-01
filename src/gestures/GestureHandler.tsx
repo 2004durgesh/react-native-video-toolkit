@@ -1,4 +1,6 @@
-import { useDoubleTapGesture, useLongPressGesture, usePanGesture, useSingleTapGesture } from '../hooks';
+import { usePanGesture, useSingleTapGesture } from '../hooks';
+import { useDoubleTapSeek, type DoubleTapValue } from '../hooks/gestures/useDoubleTapSeek';
+import { useLongPressBoost } from '../hooks/gestures/useLongPressBoost';
 import React, { type FC, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, useExclusiveGestures } from 'react-native-gesture-handler';
@@ -7,6 +9,7 @@ import { useVideoSelector } from '../providers';
 import type { GestureHandlerProps } from '../types';
 import { webSafeAnimation } from '../utils/platform';
 import { BOOSTED_RATE, DEFAULT_SEEK_INTERVAL } from '../hooks/gestures/tap';
+import { useStoreValue, type ValueStore } from '../utils/valueStore';
 
 export const SeekText: FC<{ children: ReactNode }> = ({ children }) => {
   return <Text style={styles.seekText}>{children}</Text>;
@@ -25,6 +28,27 @@ export const OverlayedView = React.forwardRef<
     </Animated.View>
   );
 });
+
+/** A double tap's "+10s" or "-10s", re-rendering alone as the taps add up. */
+const SeekLabel = ({ value, direction }: { value: ValueStore<DoubleTapValue>; direction: keyof DoubleTapValue }) => {
+  const seconds = useStoreValue(value, (current) => current[direction]);
+  return <SeekText>{`${direction === 'forward' ? '+' : '-'}${seconds}s`}</SeekText>;
+};
+
+/** The "2x" badge while a long press holds the boosted rate. */
+const BoostBadge = ({ boosted }: { boosted: ValueStore<boolean> }) => {
+  const shown = useStoreValue(boosted);
+  const background = useVideoSelector((state) => state.theme.colors.badgeBackground);
+  if (!shown) return null;
+  return (
+    <Animated.View
+      entering={webSafeAnimation(FadeInUp.duration(250))}
+      exiting={webSafeAnimation(FadeOutDown.duration(200))}
+      style={styles.badgeContainer}>
+      <Text style={[styles.badgeText, { backgroundColor: background }]}>{BOOSTED_RATE}x</Text>
+    </Animated.View>
+  );
+};
 
 /**
  * The player's gestures: a tap toggles the controls, a double tap on either half seeks, vertical
@@ -52,24 +76,25 @@ export const GestureHandler: FC<GestureHandlerProps> = ({
   const ended = useVideoSelector((state) => state.ended);
   const doubleTapEnabled = !ended && Boolean(enableDoubleTapGestures);
   const panEnabled = !ended && Boolean(enablePanGestures);
-  const theme = useVideoSelector((state) => state.theme);
+  // The seek labels and the badge read their values themselves, so a tap doesn't re-render this,
+  // which would also give the detector a new composed gesture
   const {
     doubleTapGesture,
-    doubleTapValue,
+    seekValue,
     backwardRippleRef,
     forwardRippleRef,
     backwardAnimatedRipple,
     forwardAnimatedRipple,
     forwardAnimatedStyle,
     backwardAnimatedStyle,
-  } = useDoubleTapGesture({
+  } = useDoubleTapSeek({
     doubleTapSeekInterval,
     onDoubleTapSeekStart,
     onDoubleTapSeekEnd,
     enabled: doubleTapEnabled,
   });
   const { singleTapGesture } = useSingleTapGesture({ onSingleTap, enabled: !ended });
-  const { longPressGesture, isPlaybackRateIncreased } = useLongPressGesture({
+  const { longPressGesture, boosted } = useLongPressBoost({
     onLongPressStart,
     onLongPressEnd,
     enabled: doubleTapEnabled || panEnabled,
@@ -93,24 +118,17 @@ export const GestureHandler: FC<GestureHandlerProps> = ({
   return (
     <GestureDetector gesture={composedGesture}>
       <View style={StyleSheet.absoluteFill}>
-        {isPlaybackRateIncreased && (
-          <Animated.View
-            entering={webSafeAnimation(FadeInUp.duration(250))}
-            exiting={webSafeAnimation(FadeOutDown.duration(200))}
-            style={[styles.badgeContainer]}>
-            <Text style={[styles.badgeText, { backgroundColor: theme.colors.badgeBackground }]}>{BOOSTED_RATE}x</Text>
-          </Animated.View>
-        )}
+        <BoostBadge boosted={boosted} />
         <OverlayedView ref={backwardRippleRef} style={styles.backwardSide}>
           <Animated.View style={backwardAnimatedRipple} />
           <Animated.View style={backwardAnimatedStyle}>
-            <SeekText>-{doubleTapValue.backward}s</SeekText>
+            <SeekLabel value={seekValue} direction="backward" />
           </Animated.View>
         </OverlayedView>
         <OverlayedView ref={forwardRippleRef} style={styles.forwardSide}>
           <Animated.View style={forwardAnimatedRipple} />
           <Animated.View style={forwardAnimatedStyle}>
-            <SeekText>+{doubleTapValue.forward}s</SeekText>
+            <SeekLabel value={seekValue} direction="forward" />
           </Animated.View>
         </OverlayedView>
         {children}

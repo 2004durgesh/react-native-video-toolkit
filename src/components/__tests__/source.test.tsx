@@ -1,5 +1,6 @@
 import React, { useImperativeHandle, type Ref } from 'react';
-import { act, render } from '@testing-library/react-native';
+import { act, render, screen } from '@testing-library/react-native';
+import { Dimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import type { VideoRuntimeError } from 'react-native-video';
 import { VideoProvider, useVideo } from '../../providers';
@@ -115,6 +116,21 @@ describe('a new video in the same player', () => {
       )
     );
     expect(state().duration).toBe(42);
+  });
+});
+
+describe('the native view', () => {
+  const nativeVideo = () => screen.getByTestId('native-video');
+
+  it('keeps its props through inline viewProps and a window resize, so nothing is re-sent to it', async () => {
+    const viewProps = () => ({ poster: { source: { uri: 'https://example.com/poster.jpg' } }, style: { opacity: 1 } });
+    const { rerender } = await render(player('https://example.com/a.mp4', {}, { viewProps: viewProps() }));
+    const before = nativeVideo().props;
+    await rerender(player('https://example.com/a.mp4', {}, { viewProps: viewProps() }));
+    const window = { width: 900, height: 500, scale: 2, fontScale: 1 };
+    await act(() => Dimensions.set({ window, screen: window }));
+    expect(nativeVideo().props.style).toBe(before.style);
+    expect(nativeVideo().props.poster).toBe(before.poster);
   });
 });
 

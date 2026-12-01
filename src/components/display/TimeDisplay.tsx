@@ -2,6 +2,7 @@ import { Text, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-na
 import { useVideoSelector } from '../../providers';
 import { useProgressValue } from '../../providers/ProgressStore';
 import { useTestID } from '../../utils/testIDs';
+import { useFadeShown } from '../common/fade';
 
 export interface TimeDisplayProps {
   type?: 'current' | 'duration' | 'both';
@@ -32,12 +33,14 @@ export const TimeDisplay = ({
   testID,
 }: TimeDisplayProps): React.ReactElement => {
   const displayTestID = useTestID('time', testID);
-  // Whole seconds, which is all the display shows, so it re-renders once a second instead of on every progress event
-  const currentTime = useProgressValue((progress) => Math.floor(progress.currentTime));
-  const theme = useVideoSelector((state) => state.theme);
+  // Whole seconds, which is all the display shows, so it re-renders once a second instead of on every
+  // progress event; and none while faded out with the controls, catching up when they show
+  const shown = useFadeShown();
+  const currentTime = useProgressValue((progress) => Math.floor(progress.currentTime), shown);
+  const themeColor = useVideoSelector((state) => state.theme.colors.textMain);
   const duration = useVideoSelector((state) => state.duration);
 
-  const textColor = color || theme.colors.textMain;
+  const textColor = color || themeColor;
 
   const formatTime = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds < 0) {

@@ -106,6 +106,39 @@ describe('DefaultLayout', () => {
     expect(screen.queryByTestId('video-controls-bottom')).not.toBeNull();
   });
 
+  it('pads the top and bottom controls more in fullscreen', async () => {
+    await setUp(<DefaultLayout />);
+    const padding = (part: string) =>
+      StyleSheet.flatten(screen.getByTestId(`video-controls-${part}`, { includeHiddenElements: true }).props.style)
+        .padding;
+    expect([padding('top'), padding('bottom')]).toEqual([10, 10]);
+    await act(() => handle.current!.dispatch({ type: 'SET_FULLSCREEN', payload: true }));
+    expect([padding('top'), padding('bottom')]).toEqual([20, 20]);
+  });
+
+  it('hides the centre play button while buffering without unmounting it', async () => {
+    await setUp(<DefaultLayout />);
+    const button = screen.getByTestId('video-play-button');
+    await act(() => handle.current!.dispatch({ type: 'SET_BUFFERING', payload: true }));
+    // Out of reach behind the spinner, but the same view, so a buffer doesn't rebuild the button
+    expect(screen.queryByTestId('video-play-button')).toBeNull();
+    expect(screen.getByTestId('video-play-button', { includeHiddenElements: true })).toBe(button);
+    await act(() => handle.current!.dispatch({ type: 'SET_BUFFERING', payload: false }));
+    expect(screen.getByTestId('video-play-button')).toBe(button);
+  });
+
+  it('opens and closes the settings menu without re-rendering the video', async () => {
+    const video = jest.requireMock('react-native-video');
+    const renders = jest.spyOn(video, 'useVideoPlayer');
+    await setUp(<DefaultLayout />);
+    await act(() => lastPlayer().load());
+    const before = renders.mock.calls.length;
+    await tap('video-settings-button');
+    expect(screen.getByTestId('video-settings-rate')).toBeTruthy();
+    await act(() => fireEvent.press(screen.getByTestId('video-settings-close')));
+    expect(renders.mock.calls.length).toBe(before);
+  });
+
   it('opens the settings menu and changes the playback rate from it', async () => {
     await setUp(<DefaultLayout />);
     await tap('video-settings-button');
@@ -117,7 +150,9 @@ describe('DefaultLayout', () => {
 });
 
 describe('ProgressBar with a custom Slider', () => {
-  it('holds its position while the controls are hidden, and catches up when they show', async () => {
+  afterEach(() => jest.useRealTimers());
+
+  const renderWithSlider = async (children: React.ReactNode) => {
     const values: number[] = [];
     const Slider = ({ value }: SliderProps) => {
       values.push(value);
@@ -128,22 +163,108 @@ describe('ProgressBar with a custom Slider', () => {
         <VideoProvider config={{ autoPlay: false }} components={{ Slider }}>
           <VideoPlayer source={{ uri: 'https://example.com/movie.mp4' }}>
             <Inspector handle={handle} />
-            <ProgressBar />
+            {children}
           </VideoPlayer>
         </VideoProvider>
       </GestureHandlerRootView>
     );
-    const progress = (currentTime: number) => act(() => lastPlayer().progress(currentTime));
+    return values;
+  };
+  const progress = (currentTime: number) => act(() => lastPlayer().progress(currentTime));
+  const setControlsVisible = (visible: boolean) =>
+    act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: visible }));
 
+  it('holds its position while the controls are hidden, and catches up when they show', async () => {
+    const values = await renderWithSlider(<DefaultLayout />);
     await progress(5);
     expect(values.at(-1)).toBe(5);
-    await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: false }));
+    await setControlsVisible(false);
     const rendersWhenHidden = values.length;
     await progress(6);
     await progress(7);
     expect(values).toHaveLength(rendersWhenHidden);
-    await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: true }));
+    await setControlsVisible(true);
     expect(values.at(-1)).toBe(7);
+  });
+
+  it('seeks at most every 150 ms while dragging, holds the dragged time, and seeks where the drag ends', async () => {
+    jest.useFakeTimers();
+    const sliders: SliderProps[] = [];
+    const Slider = (props: SliderProps) => {
+      sliders.push(props);
+      return null;
+    };
+    const onSeek = jest.fn();
+    await render(
+      <GestureHandlerRootView>
+        <VideoProvider config={{ autoPlay: false }} components={{ Slider }}>
+          <VideoPlayer source={{ uri: 'https://example.com/movie.mp4' }}>
+            <ProgressBar onSeek={onSeek} />
+          </VideoPlayer>
+        </VideoProvider>
+      </GestureHandlerRootView>
+    );
+    await act(() => lastPlayer().load());
+    const slider = () => sliders.at(-1)!;
+    const seekTo = lastPlayer().seekTo as jest.Mock;
+    const first = slider();
+
+    await act(() => slider().onSlidingStart?.());
+    await act(() => slider().onValueChange?.(10.2));
+    await act(() => slider().onValueChange?.(10.4));
+    await act(() => slider().onValueChange?.(11));
+    await act(() => slider().onValueChange?.(12));
+    // One seek so far: the same second again is skipped, and 11 and 12 wait for the interval
+    expect(seekTo.mock.calls).toEqual([[10]]);
+    expect(onSeek.mock.calls).toEqual([[10], [11], [12]]);
+    // The player's report doesn't pull the bar back from where the finger is
+    await act(() => lastPlayer().progress(3));
+    expect(slider().value).toBe(12);
+    await act(() => jest.advanceTimersByTime(150));
+    expect(seekTo).toHaveBeenLastCalledWith(12);
+
+    await act(() => slider().onValueChange?.(20));
+    await act(() => slider().onSlidingComplete?.(20));
+    expect(seekTo).toHaveBeenLastCalledWith(20);
+    await act(() => jest.advanceTimersByTime(1000));
+    expect(seekTo).toHaveBeenCalledTimes(3);
+    // Following playback again once the drag ends
+    await act(() => lastPlayer().progress(21));
+    expect(slider().value).toBe(21);
+    // The same callbacks throughout, so a slider's gestures aren't rebuilt as the bar re-renders
+    expect(slider().onValueChange).toBe(first.onValueChange);
+    expect(slider().colors).toBe(first.colors);
+  });
+
+  it('keeps following playback outside the controls, where it stays in sight', async () => {
+    const values = await renderWithSlider(<ProgressBar />);
+    await setControlsVisible(false);
+    await progress(6);
+    expect(values.at(-1)).toBe(6);
+  });
+});
+
+describe('TimeDisplay', () => {
+  const currentTime = () => screen.getByTestId('video-time-current', { includeHiddenElements: true }).props.children;
+
+  it('holds the time while the controls are hidden, and catches up when they show', async () => {
+    await setUp(<DefaultLayout />);
+    await act(() => lastPlayer().load());
+    await act(() => lastPlayer().progress(5));
+    expect(currentTime()).toBe('0:05');
+    await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: false }));
+    await act(() => lastPlayer().progress(9));
+    expect(currentTime()).toBe('0:05');
+    await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: true }));
+    expect(currentTime()).toBe('0:09');
+  });
+
+  it('keeps counting outside the controls', async () => {
+    await setUp(<VideoPlayer.TimeDisplay />);
+    await act(() => lastPlayer().load());
+    await act(() => handle.current!.dispatch({ type: 'SET_CONTROLS_VISIBLE', payload: false }));
+    await act(() => lastPlayer().progress(9));
+    expect(currentTime()).toBe('0:09');
   });
 });
 

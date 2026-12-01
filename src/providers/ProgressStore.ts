@@ -56,13 +56,11 @@ export function createProgressStore(): ProgressStore {
   const shared = { currentTime: makeMutable(0), playableDuration: makeMutable(0) };
 
   const publish = (currentTime: number, playableDuration: number, cause: ProgressChange) => {
-    const unchanged = currentTime === snapshot.currentTime && playableDuration === snapshot.playableDuration;
-    if (unchanged && cause === 'seek') return;
-    if (!unchanged) {
-      snapshot = { currentTime, playableDuration };
-      shared.currentTime.value = currentTime;
-      shared.playableDuration.value = playableDuration;
-    }
+    // Android keeps reporting while paused: the same position tells no one
+    if (currentTime === snapshot.currentTime && playableDuration === snapshot.playableDuration) return;
+    snapshot = { currentTime, playableDuration };
+    shared.currentTime.value = currentTime;
+    shared.playableDuration.value = playableDuration;
     listeners.forEach((listener) => listener(cause));
   };
   const set = (next: Partial<ProgressSnapshot>, cause: ProgressChange) => {
@@ -106,12 +104,18 @@ export const useProgressStore = (): ProgressStore => {
 
 /**
  * Subscribes to part of the playback position. The component re-renders only when the selected
- * value changes, so `select` must return a primitive (for example the whole second).
+ * value changes, so `select` must return a primitive (for example the whole second). While
+ * `following` is false it keeps the last value, and catches up when it follows again.
  * @internal
  */
-export const useProgressValue = <T>(select: (snapshot: ProgressSnapshot) => T): T => {
+export const useProgressValue = <T>(select: (snapshot: ProgressSnapshot) => T, following = true): T => {
   const store = useProgressStore();
-  const getSelection = () => select(store.getSnapshot());
+  // While not following, the last value read: something that isn't seen skips the updates
+  const held = useRef<{ value: T } | null>(null);
+  const getSelection = () => {
+    if (following || !held.current) held.current = { value: select(store.getSnapshot()) };
+    return held.current.value;
+  };
   // The same snapshot for server rendering, which React requires there
   return useSyncExternalStore(store.subscribe, getSelection, getSelection);
 };

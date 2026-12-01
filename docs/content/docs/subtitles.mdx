@@ -38,7 +38,7 @@ The player downloads the files with the source's `headers`, the same as the vide
 
 For an app on iOS and Android, give WebVTT files: they work everywhere.
 
-On web, the toolkit downloads each SRT file itself, so its host has to allow requests from your site (CORS). A file that fails to download is left out of the list, and the video plays without it.
+On web, the toolkit downloads each SRT file itself, so its host has to allow requests from your site (CORS). The video waits for these files, for 5 seconds at most. A file that fails to download in that time is left out of the list, and the video plays without it.
 
 ## Subtitles in the stream
 

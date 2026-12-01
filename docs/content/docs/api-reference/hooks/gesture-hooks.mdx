@@ -35,10 +35,10 @@ export const Player = () => {
 
 ### Props
 
-| Prop          | Type                               | Default     | Description                                                                                                 |
-| ------------- | ---------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `onSingleTap` | `(event: TapGestureEvent) => void` | `undefined` | A callback function that is called when a single tap gesture is performed anywhere on the player.           |
-| `enabled`     | `boolean`                          | `true`      | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there. |
+| Prop          | Type                                         | Default     | Description                                                                                                 |
+| ------------- | -------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `onSingleTap` | `(event: TapGestureDeactivateEvent) => void` | `undefined` | A callback function that is called when a single tap gesture is performed anywhere on the player.           |
+| `enabled`     | `boolean`                                    | `true`      | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there. |
 
 ### Returns
 
@@ -99,11 +99,11 @@ export const Player = () => {
 
 ### Props
 
-| Prop               | Type                                     | Default     | Description                                                                                                 |
-| ------------------ | ---------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `onLongPressStart` | `(event: GestureTouchEvent) => void`     | `undefined` | A callback function that is called when a long press gesture starts.                                        |
-| `onLongPressEnd`   | `(event: LongPressGestureEvent) => void` | `undefined` | A callback function that is called when a long press gesture ends.                                          |
-| `enabled`          | `boolean`                                | `true`      | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there. |
+| Prop               | Type                                             | Default     | Description                                                                                                 |
+| ------------------ | ------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `onLongPressStart` | `(event: GestureTouchEvent) => void`             | `undefined` | A callback function that is called when a long press gesture starts.                                        |
+| `onLongPressEnd`   | `(event: LongPressGestureFinalizeEvent) => void` | `undefined` | A callback function that is called when a long press gesture ends.                                          |
+| `enabled`          | `boolean`                                        | `true`      | Whether the gesture recognizes touches. When off, the gestures composed with it act as if it weren't there. |
 
 ### Returns
 

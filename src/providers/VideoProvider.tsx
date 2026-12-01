@@ -16,6 +16,7 @@ import { ControlsControllerContext, createControlsController } from './ControlsC
 import { PlayerCommandsContext, createPlayerCommands } from './PlayerCommands';
 import { PortalHost } from '@rn-primitives/portal';
 import type { VideoPlayer } from 'react-native-video';
+import { isPlainObject, keepUnchanged } from '../utils/sameData';
 
 const defaultConfig: ResolvedConfig = {
   autoHideControls: true,
@@ -55,14 +56,6 @@ interface VideoProviderState extends VideoState {
    */
   videoLayout: LayoutRectangle;
   /**
-   * The video's own size, from the loaded source; 0 until it loads.
-   */
-  naturalSize: { width: number; height: number };
-  /**
-   * How the video fits its box (react-native-video's `resizeMode`), to find the picture in it.
-   */
-  resizeMode: 'none' | 'contain' | 'cover' | 'stretch';
-  /**
    * The window's size, kept up to date as it changes (on rotation, for example).
    */
   dimensions: { width: number; height: number };
@@ -78,9 +71,7 @@ type Action =
   | { type: 'INITIALIZE'; payload: { theme?: ThemeOverrides; config?: Partial<VideoPlayerConfig> } }
   | { type: 'SET_PLAYER'; payload: VideoPlayer | null }
   | { type: 'SET_CONTROLS_VISIBLE'; payload: boolean }
-  | { type: 'TOGGLE_PLAY_PAUSE' }
   | { type: 'SET_VOLUME'; payload: number }
-  | { type: 'TOGGLE_MUTE' }
   | { type: 'SET_MUTED'; payload: boolean }
   | { type: 'SET_FULLSCREEN'; payload: boolean }
   | { type: 'SET_PICTURE_IN_PICTURE'; payload: boolean }
@@ -90,8 +81,10 @@ type Action =
   | { type: 'SET_BUFFERING'; payload: boolean }
   | { type: 'SET_ERROR'; payload: string | null }
   | { type: 'SET_VIDEO_LAYOUT'; payload: LayoutRectangle }
-  | { type: 'SET_NATURAL_SIZE'; payload: { width: number; height: number } }
-  | { type: 'SET_RESIZE_MODE'; payload: VideoProviderState['resizeMode'] }
+  /** A new source starts: not ended, no duration or error yet. */
+  | { type: 'START_SOURCE' }
+  /** The source loaded, with its duration (0 while unknown). */
+  | { type: 'LOADED'; payload: { duration: number } }
   | { type: 'SET_DIMENSIONS'; payload: { width: number; height: number } }
   | { type: 'SET_PLAYBACK_RATE'; payload: number }
   | { type: 'SET_PORTAL_HOST_NAME'; payload: string };
@@ -112,26 +105,7 @@ const initialState: Omit<VideoProviderState, 'dimensions' | 'portalHostName'> = 
   player: null,
   controlsVisible: true,
   videoLayout: { x: 0, y: 0, width: 0, height: 0 },
-  naturalSize: { width: 0, height: 0 },
-  resizeMode: 'contain',
 };
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/**
- * Whether two values hold the same data: plain objects and arrays compare by content at any depth,
- * everything else (functions included) by identity. Inline `config` and `theme` props arrive as new
- * objects on every render of the parent, and must not produce a new state when nothing changed.
- */
-function isSameData(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const aKeys = Object.keys(a);
-  if (aKeys.length !== Object.keys(b).length) return false;
-  return aKeys.every((key) => isSameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
-}
 
 /**
  * `value` over `defaults`. Each nested group of the defaults (`colors`, `subtitles`...) merges one
@@ -159,12 +133,17 @@ const isSameRect = (a: LayoutRectangle, b: LayoutRectangle) =>
 function videoReducer(state: VideoProviderState, action: Action): VideoProviderState {
   const set = <K extends keyof VideoProviderState>(key: K, value: VideoProviderState[K]): VideoProviderState =>
     Object.is(state[key], value) ? state : { ...state, [key]: value };
+  // Several fields in one new state, so subscribers hear of the change once
+  const merge = (values: Partial<VideoProviderState>): VideoProviderState =>
+    (Object.keys(values) as (keyof VideoProviderState)[]).every((key) => Object.is(state[key], values[key]))
+      ? state
+      : { ...state, ...values };
 
   switch (action.type) {
     case 'INITIALIZE': {
-      const theme = withDefaults(defaultTheme, action.payload.theme);
-      const config = withDefaults(defaultConfig, action.payload.config);
-      if (isSameData(theme, state.theme) && isSameData(config, state.config)) return state;
+      const theme = keepUnchanged(state.theme, withDefaults(defaultTheme, action.payload.theme));
+      const config = keepUnchanged(state.config, withDefaults(defaultConfig, action.payload.config));
+      if (theme === state.theme && config === state.config) return state;
       return { ...state, theme, config };
     }
     case 'SET_CONTROLS_VISIBLE':
@@ -182,12 +161,8 @@ function videoReducer(state: VideoProviderState, action: Action): VideoProviderS
       return set('buffering', action.payload);
     case 'SET_ERROR':
       return set('error', action.payload);
-    case 'TOGGLE_PLAY_PAUSE':
-      return { ...state, isPlaying: !state.isPlaying, ended: state.isPlaying && state.ended };
     case 'SET_VOLUME':
       return set('volume', Math.max(0, Math.min(1, action.payload)));
-    case 'TOGGLE_MUTE':
-      return { ...state, muted: !state.muted };
     case 'SET_MUTED':
       return set('muted', action.payload);
     case 'SET_FULLSCREEN':
@@ -196,12 +171,11 @@ function videoReducer(state: VideoProviderState, action: Action): VideoProviderS
       return set('pictureInPicture', action.payload);
     case 'SET_VIDEO_LAYOUT':
       return isSameRect(state.videoLayout, action.payload) ? state : { ...state, videoLayout: action.payload };
-    case 'SET_NATURAL_SIZE':
-      return state.naturalSize.width === action.payload.width && state.naturalSize.height === action.payload.height
-        ? state
-        : { ...state, naturalSize: action.payload };
-    case 'SET_RESIZE_MODE':
-      return set('resizeMode', action.payload);
+    case 'START_SOURCE':
+      return merge({ ended: false, duration: 0, error: null });
+    case 'LOADED':
+      // Playing state outlives a source: the previous one ending pauses it, so a new source would start paused
+      return merge({ duration: action.payload.duration, buffering: false, ended: false });
     case 'SET_DIMENSIONS':
       return state.dimensions.width === action.payload.width && state.dimensions.height === action.payload.height
         ? state

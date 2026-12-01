@@ -1,4 +1,5 @@
-import { useVolume } from '../../hooks';
+import { useVideoSelector } from '../../providers';
+import { usePlayerCommands } from '../../providers/PlayerCommands';
 import { VolumeUp, VolumeOff } from '../svgs';
 import { IconControl, type IconControlProps, type IconRenderer } from '../common/IconControl';
 
@@ -14,7 +15,9 @@ export interface MuteButtonProps extends IconControlProps {
  * @returns {React.ReactElement} The mute button component.
  */
 export const MuteButton = ({ renderMuteIcon, renderUnmuteIcon, ...props }: MuteButtonProps): React.ReactElement => {
-  const { muted, toggleMute } = useVolume();
+  // `muted` alone: `useVolume()` would also re-render it as the volume changes
+  const muted = useVideoSelector((state) => state.muted);
+  const { toggleMute } = usePlayerCommands();
   return (
     <IconControl
       {...props}

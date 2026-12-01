@@ -60,6 +60,18 @@ describe('VideoProvider state', () => {
     expect(handle.current!.state).toBe(before);
   });
 
+  it('keeps the theme, and every unchanged part of it, when only something else changes', async () => {
+    const { handle, rerender } = await setUp({ config: { onHideControls: () => {} }, theme: { subtitles: { fontScale: 1 } } });
+    const { theme } = handle.current!.state;
+    // A new inline callback changes the config, not the theme its readers re-render for
+    await rerender({ config: { onHideControls: () => {} }, theme: { subtitles: { fontScale: 1 } } });
+    expect(handle.current!.state.theme).toBe(theme);
+    await rerender({ config: { onHideControls: () => {} }, theme: { subtitles: { fontScale: 1.5 } } });
+    expect(handle.current!.state.theme).not.toBe(theme);
+    expect(handle.current!.state.theme.subtitles.fontScale).toBe(1.5);
+    expect(handle.current!.state.theme.colors).toBe(theme.colors);
+  });
+
   it('starts from the window size when it is created, not when the module loaded', async () => {
     const window = { width: 1024, height: 600, scale: 2, fontScale: 1 };
     Dimensions.set({ window, screen: window });

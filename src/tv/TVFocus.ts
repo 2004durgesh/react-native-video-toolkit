@@ -189,6 +189,7 @@ export const ControlsFocusableContext = createContext(true);
 
 const subscribeNever = () => () => {};
 const getNull = () => null;
+const getFalse = () => false;
 
 /**
  * Whether `target` should take focus now. The view passes it as `hasTVPreferredFocus`, which
@@ -197,12 +198,10 @@ const getNull = () => null;
  */
 export const useTVPreferredFocus = (target: TVFocusTarget | undefined): boolean => {
   const focus = useContext(TVFocusContext);
-  const current = useSyncExternalStore(
-    focus?.subscribe ?? subscribeNever,
-    focus?.getTarget ?? getNull,
-    focus?.getTarget ?? getNull
-  );
-  return target !== undefined && current === target;
+  // Whether it's this view's turn, not the target itself: a new target then re-renders only the
+  // views it starts or stops being, not every focusable one
+  const isTarget = focus && target !== undefined ? () => focus.getTarget() === target : getFalse;
+  return useSyncExternalStore(focus?.subscribe ?? subscribeNever, isTarget, isTarget);
 };
 
 /**

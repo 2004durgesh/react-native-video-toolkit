@@ -32,7 +32,7 @@ import { VolumeControlUsageExample } from '@/components/examples/controls/volume
 | `trackColor`     | `string`                   | No       | Theme `sliderTrackInactive` | Color of the inactive track section.                                      |
 | `progressColor`  | `string`                   | No       | Theme `sliderTrackActive`   | Color of the active track section.                                        |
 | `style`          | `StyleProp<ViewStyle>`     | No       | –                           | Optional styles for the container.                                        |
-| `onVolumeChange` | `(volume: number) => void` | No       | –                           | Callback fired when the volume changes.                                   |
+| `onVolumeChange` | `(volume: number) => void` | No       | –                           | Callback fired when the volume changes, in steps of 0.01.                 |
 | `testID`         | `string`                   | No       | `video-volume`              | Identifies the control in end-to-end tests. See [Testing](/docs/testing). |
 
 ---

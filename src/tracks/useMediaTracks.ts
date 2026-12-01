@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { AudioTrack, VideoPlayer, VideoTrack } from 'react-native-video';
-import { useSettings } from '../hooks/settings/useSettings';
-import { useSettingsContext } from '../providers/SettingsProvider';
+import { useTrackSettings } from './useTrackSettings';
 import type { CustomAudioTrack, CustomVideoTrack } from '../types';
 import { dedupeLanguageTracks, dedupeVideoTracks } from './dedupe';
 import { languageCode } from './language';
@@ -91,9 +90,16 @@ export const useMediaTracks = (
     customVideoTracks,
   }: { customAudioTracks?: CustomAudioTrack[]; customVideoTracks?: CustomVideoTrack[] }
 ) => {
-  const { audioTrack, audioTracks, videoTrack, videoTracks, setAudioTrack, setAvailableAudioTracks, setVideoTrack } =
-    useSettings();
-  const { dispatch } = useSettingsContext();
+  const {
+    audioTrack,
+    audioTracks,
+    videoTrack,
+    videoTracks,
+    setAudioTrack,
+    setAvailableAudioTracks,
+    setVideoTrack,
+    dispatch,
+  } = useTrackSettings();
 
   const source = useRef<SourceTracks>(emptySource());
   // What the settings hold, kept current between renders, since tracks can arrive twice before one

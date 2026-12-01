@@ -1,6 +1,6 @@
 import React, { useContext, type Context } from 'react';
 import { VideoStoreContext } from './VideoProvider';
-import { SettingsContext } from './SettingsProvider';
+import { SettingsContext, TrackSettingsContext } from './SettingsProvider';
 import { ComponentsContext } from './ComponentsProvider';
 import { ProgressStoreContext } from './ProgressStore';
 import { ControlsControllerContext } from './ControlsController';
@@ -19,6 +19,7 @@ const BRIDGED: Context<any>[] = [
   ControlsControllerContext,
   PlayerCommandsContext,
   SettingsContext,
+  TrackSettingsContext,
   ComponentsContext,
   TestIDContext,
   TVFocusContext,

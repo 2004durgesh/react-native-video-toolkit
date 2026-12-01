@@ -137,7 +137,9 @@ export function languageDisplayName(code?: string): string | undefined {
         .DisplayNames;
       const found = DisplayNames && new DisplayNames(['en'], { type: 'language' }).of(language);
       if (found && found.toLowerCase() !== language) name = found;
-    } catch {}
+    } catch {
+      // Not a code `Intl` knows, or no `Intl.DisplayNames` here: the track has no language name
+    }
   }
   if (!name) return undefined;
   return region ? `${name} (${region})` : name;

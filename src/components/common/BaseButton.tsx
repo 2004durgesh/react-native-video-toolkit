@@ -1,4 +1,4 @@
-import React, { useMemo, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, useTapGesture, type TapGestureConfig } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -31,8 +31,16 @@ const TouchBaseButton = ({
   tvFocusedStyle: _tvFocusedStyle,
   ...props
 }: BaseButtonProps) => {
-  const theme = useVideoSelector((state) => state.theme);
+  const rippleColor = useVideoSelector((state) => state.theme.colors.ripple);
   const { PressFeedback } = useVideoComponents();
+
+  // The latest `onTap`, called through a function that never changes, so an inline handler doesn't
+  // rebuild the gesture on every render
+  const onTapRef = useRef(onTap);
+  useEffect(() => {
+    onTapRef.current = onTap;
+  });
+  const tap = useCallback(() => onTapRef.current(), []);
 
   // Memoized: Gesture Handler sends the config to the native side whenever the object changes. The
   // gesture carries the button's test ID, so tests can tap it with Gesture Handler's test utilities.
@@ -45,16 +53,16 @@ const TouchBaseButton = ({
       numberOfTaps: 1,
       onDeactivate: () => {
         'worklet';
-        scheduleOnRN(onTap);
+        scheduleOnRN(tap);
       },
     }),
-    [onTap, testID]
+    [tap, testID]
   );
   const gesture = useTapGesture(config);
 
   return (
     <GestureDetector gesture={gesture}>
-      <PressFeedback color={theme.colors.ripple} {...props}>
+      <PressFeedback color={rippleColor} {...props}>
         {children}
       </PressFeedback>
     </GestureDetector>
