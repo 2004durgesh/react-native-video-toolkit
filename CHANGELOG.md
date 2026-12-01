@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0 (2026-12-01)
+
+* fix: native fullscreen keeps the play state and android's back on its screen ([b296d5a](https://github.com/2004durgesh/react-native-video-toolkit/commit/b296d5a))
+* chore(example): add repros for two react-native-video rc.0 subtitle bugs on ios ([1549d7e](https://github.com/2004durgesh/react-native-video-toolkit/commit/1549d7e))
+* feat!: migrate to react-native-video v7 ([75f45f7](https://github.com/2004durgesh/react-native-video-toolkit/commit/75f45f7))
+* perf!: native press feedback and long press, worklet pans and a memoized settings menu ([a9995af](https://github.com/2004durgesh/react-native-video-toolkit/commit/a9995af))
+* perf!: v7 perf pass on gestures, the seek bar, the stores and the settings menu ([74976a7](https://github.com/2004durgesh/react-native-video-toolkit/commit/74976a7))
+
+
+### BREAKING CHANGE
+
+* onLongPressStart receives LongPressGestureActiveEvent instead of a touch event,
+and the default PressFeedback no longer draws a material ripple.
+* requires react-native-video 7 and react-native-nitro-modules.
+videoProps, videoRef and v6 track shapes are replaced; see the migration guide.
+* state.naturalSize and state.resizeMode are removed, with the SET_NATURAL_SIZE,
+SET_RESIZE_MODE, TOGGLE_PLAY_PAUSE and TOGGLE_MUTE actions.
+
 ## 1.4.0 (2026-11-30)
 
 * feat: tv focus api, skip button, seek bar segments and tv scrub state ([44b37c2](https://github.com/2004durgesh/react-native-video-toolkit/commit/44b37c2))
