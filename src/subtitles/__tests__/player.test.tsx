@@ -96,6 +96,45 @@ describe('subtitles', () => {
     expect(lastPlayer().selectTextTrack).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'external-1' }));
   });
 
+  it("lists an HLS source's files on iOS, which reports them by their language's name", async () => {
+    const hls: VideoConfig = {
+      uri: 'https://example.com/movie.m3u8',
+      externalSubtitles: [
+        { label: 'English', language: 'en', type: 'vtt', uri: 'https://example.com/en.vtt' },
+        { label: 'العربية', language: 'ar', type: 'vtt', uri: 'https://example.com/ar.vtt' },
+      ],
+    };
+    await render(player(hls));
+    // As iOS lists them: marked as files, but labelled `Arabic`
+    await loadVideo([
+      { id: 'external-0', label: 'English', language: 'en', selected: false },
+      { id: 'external-1', label: 'Arabic', language: 'ar', selected: false },
+    ]);
+    expect(settings().textTracks.find((track) => track.language === 'ar')).toMatchObject({
+      index: 1001,
+      label: 'العربية',
+      source: 'file',
+      uri: 'https://example.com/ar.vtt',
+    });
+  });
+
+  it("keeps a file in the same language as one of the stream's own tracks", async () => {
+    const hls: VideoConfig = {
+      uri: 'https://example.com/movie.m3u8',
+      externalSubtitles: [{ label: 'English', language: 'en', type: 'vtt', uri: 'https://example.com/en.vtt' }],
+    };
+    await render(player(hls));
+    await loadVideo([
+      { id: 'builtin-English-en', label: 'English', language: 'en', selected: false },
+      { id: 'external-1', label: 'English', language: 'en', selected: false },
+    ]);
+    const english = settings().textTracks.filter((track) => track.language === 'en');
+    expect(english.map((track) => [track.index, track.source])).toEqual([
+      [0, 'native'],
+      [1000, 'file'],
+    ]);
+  });
+
   it('lets the settings menu and the subtitles button pick from the listed tracks', async () => {
     await render(player(source));
     await loadVideo();

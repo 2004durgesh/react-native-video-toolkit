@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { TextTrack, VideoPlayer } from 'react-native-video';
 import { useTrackSettings } from '../tracks/useTrackSettings';
 import { dedupeLanguageTracks } from '../tracks/dedupe';
+import { languageCode } from '../tracks/language';
 import { OFF_TEXT_TRACK, isOffTrack, pickTextTrack } from '../tracks/selection';
 import type { SubtitleFile, SubtitleTrack } from '../tracks/types';
 import type { VideoPlayerSource } from '../types/video';
@@ -13,22 +14,43 @@ import type { VideoPlayerSource } from '../types/video';
  */
 const FILE_TRACK_INDEX = 1000;
 
+/** Whether react-native-video marked a track as one of the source's `externalSubtitles`. */
+const isFileTrack = (track: TextTrack) => track.id.startsWith('external-');
+
 /**
  * The toolkit's list entries for the player's text tracks. A track that is one of the source's
- * subtitle files, matched by label as react-native-video itself does, gets the file's index and
- * `uri`; the others are numbered from 0.
+ * subtitle files gets the file's index, label and `uri`; the others are numbered from 0.
+ *
+ * A file is found for a track by its label, as react-native-video marks its files. iOS reports an
+ * HLS source's files by their language's name in the device's language (`Arabic` for a file
+ * labelled `العربية`, `Anglais` for `English` on a French device), so a track marked as a file
+ * whose label matches none is matched by language, in order.
  */
 const toSubtitleTracks = (tracks: TextTrack[], files: SubtitleFile[]): SubtitleTrack[] => {
+  const fileOf = new Map<TextTrack, number>();
   const taken = new Set<number>();
+  const claim = (track: TextTrack, matches: (file: SubtitleFile) => boolean) => {
+    if (fileOf.has(track)) return;
+    const file = files.findIndex((candidate, i) => !taken.has(i) && matches(candidate));
+    if (file < 0) return;
+    taken.add(file);
+    fileOf.set(track, file);
+  };
+  const label = (text?: string) => text?.trim().toLowerCase() ?? '';
+  // The same label first, so a later track's own file isn't taken by an earlier track's looser match
+  for (const track of tracks) claim(track, (file) => !!file.label && label(file.label) === label(track.label));
+  for (const track of tracks.filter(isFileTrack)) {
+    const code = languageCode(track.language);
+    claim(track, (file) => !!code && languageCode(file.language) === code);
+  }
+  for (const track of tracks) claim(track, (file) => !!file.label && label(track.label).includes(label(file.label)));
+
   let next = 0;
   return tracks.map((track) => {
-    const label = track.label.toLowerCase();
-    const file = files.findIndex(
-      (candidate, i) => !taken.has(i) && !!candidate.label && label.includes(candidate.label.toLowerCase())
-    );
-    if (file < 0) return { ...track, index: next++, source: 'native' };
-    taken.add(file);
-    return { ...track, index: FILE_TRACK_INDEX + file, source: 'file', uri: files[file]!.uri };
+    const file = fileOf.get(track);
+    if (file === undefined) return { ...track, index: next++, source: 'native' };
+    const { label: fileLabel, uri } = files[file]!;
+    return { ...track, label: fileLabel || track.label, index: FILE_TRACK_INDEX + file, source: 'file', uri };
   });
 };
 
@@ -75,7 +97,15 @@ export const useSubtitleTracks = (player: VideoPlayer, source: VideoPlayerSource
     playerTracks.current = player.getAvailableTextTracks();
     const current = latest.current;
     const listed = [
-      ...toSubtitleTracks(dedupeLanguageTracks(playerTracks.current), current.files),
+      // The player's own tracks are deduped by language and label, but never a file: iOS labels an
+      // HLS file by its language, the same as the stream's own track in that language
+      ...toSubtitleTracks(
+        [
+          ...dedupeLanguageTracks(playerTracks.current.filter((track) => !isFileTrack(track))),
+          ...playerTracks.current.filter(isFileTrack),
+        ],
+        current.files
+      ),
       OFF_TEXT_TRACK,
     ].sort((a, b) => a.index - b.index);
     const shown = isSameList(listed, current.textTracks) ? current.textTracks : listed;
