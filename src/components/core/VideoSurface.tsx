@@ -24,6 +24,7 @@ import { useTestID } from '../../utils/testIDs';
 import { useSubtitleTracks } from '../../subtitles/useSubtitleTracks';
 import { useSubtitleFiles } from '../../subtitles/useSubtitleFiles';
 import { useSameData } from '../../utils/sameData';
+import { PlatformUtils } from '../../utils/platform';
 
 /** `VideoView`'s props that `VideoPlayer` passes on: all but `player`. */
 export type VideoSurfaceViewProps = Partial<Omit<VideoViewProps, 'player'>>;
@@ -64,12 +65,15 @@ export interface VideoSurfaceProps {
   customVideoTracks?: CustomVideoTrack[];
 }
 
-// Events the toolkit always listens to; the app's other `events` are added as it passes them
+// Events the toolkit always listens to; the app's `events` get listeners of their own
 const TOOLKIT_EVENTS = [
   'onLoadStart',
   'onLoad',
+  'onStatusChange',
   'onProgress',
   'onBuffer',
+  'onPlaybackStateChange',
+  'onAudioBecomingNoisy',
   'onError',
   'onEnd',
   'onAudioTrackChange',
@@ -85,6 +89,39 @@ const naturalSizeOf = ({ width = 0, height = 0, orientation }: Partial<OnLoadDat
 
 /** A duration the toolkit can use: react-native-video reports `NaN` while it's unknown. */
 const knownDuration = (duration: number) => (Number.isFinite(duration) && duration > 0 ? duration : 0);
+
+/** What `onLoad` would have said, for a player that loaded before its listeners were added. */
+const loadDataOf = (player: VideoPlayer): OnLoadData => ({
+  currentTime: player.currentTime,
+  duration: player.duration,
+  width: 0,
+  height: 0,
+  orientation: 'unknown',
+});
+
+type PlayerValues = { volume: number; muted: boolean; rate: number };
+
+/** The values the store owns, as the player has them. */
+const valuesOf = ({ volume, muted, rate }: VideoPlayer): PlayerValues => ({ volume, muted, rate });
+
+/** Before iOS 16, `play()` plays at normal speed, so the rate goes to the player again after it. */
+const PLAY_RESETS_RATE = Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) < 16;
+
+/**
+ * Browsers refuse to play with sound until the viewer has interacted with the page, and
+ * react-native-video drops the refusal: the element stays paused. Calls `refused` then.
+ */
+const onPlayRefused = (player: VideoPlayer, refused: () => void) => {
+  if (Platform.OS !== 'web') return;
+  // `WebVideoPlayer.nativeHtmlVideoElement`, typed without the DOM, which native builds don't have
+  const video = (player as { nativeHtmlVideoElement?: { play?: () => Promise<void> | undefined } })
+    .nativeHtmlVideoElement;
+  video?.play?.()?.catch((error: unknown) => {
+    if ((error as { name?: string } | null)?.name === 'NotAllowedError') refused();
+  });
+};
+
+let warnedSecondPlayer = false;
 
 const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSource }> = ({
   source,
@@ -103,6 +140,9 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
   const enablePictureInPicture = useVideoSelector((state) => state.config.enablePictureInPicture);
   const isFullscreen = useVideoSelector(isToolkitFullscreen);
   const nativeFullscreen = useVideoSelector((state) => state.config.fullscreenMode === 'native');
+  // Android keeps the screen on for as long as the view is mounted, so there it's on only while the
+  // video plays (iOS does that by itself)
+  const keepScreenAwake = useVideoSelector((state) => Platform.OS !== 'android' || state.isPlaying);
   // The platform's controls while in native fullscreen, where the toolkit's own don't show
   const [nativeControls, setNativeControls] = useState(false);
   // The height alone, and only in fullscreen: the window's size changes on every rotation (and every
@@ -118,21 +158,58 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
   const { show: showControls } = useControlsController();
   const commands = usePlayerCommands();
 
+  /**
+   * The app's `setup` can set what the store otherwise owns (the volume, mute and rate): the store
+   * takes those, so the controls show them and the toolkit doesn't put its own back.
+   */
+  const takeSetupValues = (created: VideoPlayer, before: PlayerValues, after: PlayerValues) => {
+    // Out of the render: `setup` runs as the player is created when it doesn't load on creation
+    queueMicrotask(() => {
+      // Android mutes by setting the volume to 0
+      if (after.volume !== before.volume && !(after.muted && after.volume === 0)) commands.setVolume(after.volume);
+      if (after.muted !== before.muted) commands.setMuted(after.muted);
+      if (after.rate !== before.rate && after.rate > 0) {
+        commands.setRate(after.rate);
+        // iOS starts playing as its rate is set
+        if (!store.getState().isPlaying) created.pause();
+      }
+    });
+  };
+
   // react-native-video makes a new player whenever the source changes
   const player = useVideoPlayer(playerSource, (created) => {
     // Plays sound with the iOS silent switch on, as a video app does
     if (Platform.OS === 'ios') created.ignoreSilentSwitchMode = 'ignore';
-    setup?.(created);
+    if (!setup) return;
+    const before = valuesOf(created);
+    setup(created);
+    takeSetupValues(created, before, valuesOf(created));
   });
 
   const tracks = useMediaTracks(player, { customAudioTracks, customVideoTracks });
   const subtitleTracks = useSubtitleTracks(player, source);
   const subtitleStyle = useVideoSelector((state) => state.theme.subtitles);
 
+  // The player drives the store: the last mounted one, when several `VideoPlayer`s share a provider
+  const mountedPlayer = useRef<VideoPlayer | null>(null);
   useLayoutEffect(() => {
-    dispatch({ type: 'SET_PLAYER', payload: player });
-    return () => dispatch({ type: 'SET_PLAYER', payload: null });
-  }, [dispatch, player]);
+    if (__DEV__ && !mountedPlayer.current && store.getState().player && !warnedSecondPlayer) {
+      warnedSecondPlayer = true;
+      console.warn(
+        '[react-native-video-toolkit] Another VideoPlayer is mounted under the same VideoProvider. A provider ' +
+          'drives one player at a time, the last one mounted: the others wait, paused, until it unmounts. ' +
+          'Give each player its own VideoProvider to show them together.'
+      );
+    }
+    dispatch({ type: 'SET_PLAYER', payload: player, replaces: mountedPlayer.current });
+    mountedPlayer.current = player;
+  }, [store, dispatch, player]);
+  useLayoutEffect(() => {
+    const mounted = mountedPlayer;
+    return () => {
+      if (mounted.current) dispatch({ type: 'CLEAR_PLAYER', payload: mounted.current });
+    };
+  }, [dispatch]);
 
   // A player mounting under an existing provider (one at the app root, say) starts with its
   // controls up; the provider shows them again when playback starts or stops
@@ -140,38 +217,121 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
     showControls();
   }, [showControls]);
 
+  // Whether this source has loaded: until then the player's reports of pausing are the load's own
+  const loaded = useRef(false);
+  // What the player did by itself (the platform's controls, a call, the lock screen, a background
+  // pause), which the store takes without telling the player back: that would cancel its resume
+  const following = useRef<boolean | null>(null);
+
+  const follow = (playing: boolean) => {
+    if (store.getState().isPlaying === playing) return;
+    following.current = playing;
+    try {
+      commands.setPlaying(playing);
+    } finally {
+      following.current = null;
+    }
+  };
+
+  const play = () => {
+    player.play();
+    onPlayRefused(player, () => {
+      if (store.getState().player === player) follow(false);
+    });
+  };
+
   /**
    * Resets what belongs to the previous source, in one place: for each new player, and on
    * `onLoadStart`. Selections stay, so the next video keeps the viewer's languages; the tracks are
    * listed as the player reports them.
    */
   const startSource = () => {
+    loaded.current = false;
     dispatch({ type: 'START_SOURCE' });
     progressStore.update({ currentTime: 0, playableDuration: 0 });
     tracks.startSource();
     subtitleTracks.startSource();
   };
 
-  const handleLoad = (data: OnLoadData) => {
+  /**
+   * The source loaded. `resumed`: the player drives the store again, as another `VideoPlayer` under
+   * the provider unmounted, and the store takes its state rather than playing it.
+   */
+  const handleLoad = (data: OnLoadData, resumed = false) => {
+    const first = !loaded.current;
+    loaded.current = true;
     dispatch({ type: 'LOADED', payload: { duration: knownDuration(data.duration) } });
-    if (store.getState().config.autoPlay) commands.setPlaying(true);
+    // Where it starts (`startPosition`), or where it was left
+    if (first && Number.isFinite(data.currentTime) && data.currentTime > 0) {
+      progressStore.report({ currentTime: data.currentTime });
+    }
+    if (resumed) follow(player.isPlaying);
+    else if (first && store.getState().config.autoPlay) commands.setPlaying(true);
     // A play() from before the media was ready doesn't stick on every platform
-    if (store.getState().isPlaying) player.play();
+    if (!resumed && store.getState().isPlaying) play();
     tracks.onLoad(naturalSizeOf(data).height);
     subtitleTracks.onLoad();
   };
 
+  /** A new player, or one that drives the store again: handled from its own state if it has loaded. */
+  const catchUp = (resumed: boolean) => {
+    startSource();
+    if (player.status === 'readyToPlay') handleLoad(loadDataOf(player), resumed);
+  };
+
+  /**
+   * The platform's controls play, pause, pick tracks and change the speed while they're in charge
+   * (native fullscreen, picture-in-picture), past the store, so as they hand back the toolkit takes
+   * what they left. Not the playing state while buffering, when Android reports a video that's about
+   * to play as paused; not iOS's rate while paused, which it reports as 0.
+   */
+  const takeStateFromPlayer = () => {
+    const state = store.getState();
+    if (state.player !== player) return;
+    if (!state.buffering) follow(player.isPlaying);
+    const rate = player.rate;
+    if (player.isPlaying && rate > 0 && rate !== state.playbackRate) commands.setRate(rate);
+    tracks.takeFromPlayer();
+    subtitleTracks.takeFromPlayer();
+  };
+
   const handlers: Partial<AllPlayerEvents> = {
     onLoadStart: startSource,
-    onLoad: handleLoad,
+    onLoad: (data) => handleLoad(data),
+    // iOS and the browser send `onLoad` before they report `readyToPlay`, so a player whose `onLoad`
+    // came before the listeners is handled once it's ready. Android reports `readyToPlay` just
+    // before its `onLoad`, which would then be handled without the video's size.
+    onStatusChange: (status) => {
+      if (status === 'readyToPlay' && !loaded.current && Platform.OS !== 'android') handleLoad(loadDataOf(player));
+    },
     onProgress: (data: OnProgressData) => {
       // `bufferDuration` is how far past the playhead the player has buffered
       progressStore.report({ currentTime: data.currentTime, playableDuration: data.currentTime + data.bufferDuration });
     },
     onBuffer: (buffering) => dispatch({ type: 'SET_BUFFERING', payload: buffering }),
+    // The player paused or played by itself: an interruption, a call, another app taking the audio,
+    // the lock screen or headset buttons, the app going to the background, the browser's media keys
+    onPlaybackStateChange: ({ isPlaying, isBuffering }) => {
+      if (!loaded.current || isPlaying === store.getState().isPlaying) return;
+      // Android and iOS report a video that's about to play as paused while it buffers; the browser
+      // reports the element's own `paused`
+      if (!isPlaying && isBuffering && Platform.OS !== 'web') return;
+      // The report can trail the toolkit's own play() or pause(): only one the player still agrees
+      // with is the platform's doing
+      if (player.isPlaying !== isPlaying) return;
+      follow(isPlaying);
+    },
+    // Headphones unplugged: Android plays on through the speaker unless told otherwise (iOS pauses)
+    onAudioBecomingNoisy: () => commands.setPlaying(false),
     onError: (error: VideoRuntimeError) => {
+      // A failed call (a track picked before the source loaded, say) plays on: only a failed player
+      // is an error the viewer sees
+      if (player.status !== 'error') {
+        if (__DEV__) console.warn('[react-native-video-toolkit] The player reported:', error?.message);
+        return;
+      }
       dispatch({ type: 'SET_ERROR', payload: error?.message || 'An unknown error occurred' });
-      // Android can report buffering before the error and never that it stopped, so the spinner would stay
+      // A failed player buffers no more, whatever it reported last
       dispatch({ type: 'SET_BUFFERING', payload: false });
     },
     onEnd: () => {
@@ -188,86 +348,148 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
   };
   // The rate isn't read back from the player: iOS reports 0 while paused, and the toolkit sets it anyway
 
+  // The video view of this player, attached to the commands while the player drives the store
+  const view = useRef<VideoViewRef | null>(null);
+
   // The latest handlers, so each player gets its listeners once
-  const latest = useRef({ handlers, events, startSource, handleLoad });
+  const latest = useRef({ handlers, events, catchUp, play, attach: () => {} });
   useEffect(() => {
-    latest.current = { handlers, events, startSource, handleLoad };
+    latest.current = {
+      handlers,
+      events,
+      catchUp,
+      play,
+      attach: () => {
+        if (view.current) commands.attachView(view.current);
+      },
+    };
   });
 
-  // Listens again only when the set of the app's event names changes, not on every render
+  // The toolkit's own listeners, once per player. Another `VideoPlayer` driving the store gets the
+  // events of its own player only.
+  useEffect(() => {
+    const subscriptions = TOOLKIT_EVENTS.map((name) =>
+      player.addEventListener(name, ((...args: unknown[]) => {
+        if (store.getState().player !== player) return;
+        (latest.current.handlers[name] as EventHandler | undefined)?.(...args);
+      }) as AllPlayerEvents[typeof name])
+    );
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [store, player]);
+
+  // The app's events, after the toolkit's, added again only when the set of their names changes
   const appEventNames = Object.keys(events ?? {})
     .sort()
     .join(',');
   useEffect(() => {
-    const names = new Set<keyof AllPlayerEvents>([
-      ...TOOLKIT_EVENTS,
-      ...(appEventNames ? (appEventNames.split(',') as (keyof AllPlayerEvents)[]) : []),
-    ]);
-    const subscriptions = [...names].map((name) =>
-      player.addEventListener(name, ((...args: unknown[]) => {
-        (latest.current.handlers[name] as EventHandler | undefined)?.(...args);
-        (latest.current.events?.[name] as EventHandler | undefined)?.(...args);
-      }) as AllPlayerEvents[typeof name])
-    );
+    if (!appEventNames) return;
+    const subscriptions = (appEventNames.split(',') as (keyof AllPlayerEvents)[]).flatMap((name) => {
+      try {
+        return [
+          player.addEventListener(name, ((...args: unknown[]) => {
+            (latest.current.events?.[name] as EventHandler | undefined)?.(...args);
+          }) as AllPlayerEvents[typeof name]),
+        ];
+      } catch (error) {
+        if (__DEV__) console.warn(`[react-native-video-toolkit] No player event is called ${name}:`, error);
+        return [];
+      }
+    });
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, [player, appEventNames]);
 
   // A new player is a new source. One that loaded before its listeners were added (a small local
   // file) sent its `onLoad` to nobody, so it's handled from the player's own state.
   useEffect(() => {
-    latest.current.startSource();
-    if (player.status === 'readyToPlay') {
-      latest.current.handleLoad({
-        currentTime: player.currentTime,
-        duration: player.duration,
-        width: 0,
-        height: 0,
-        orientation: 'unknown',
-      });
-    }
+    latest.current.catchUp(false);
   }, [player]);
 
   // The toolkit's store is the source of truth: playing, the volume and the rate go from it to the
   // player. Through a subscription, so a change doesn't re-render the video.
   useEffect(() => {
-    let applied: { isPlaying?: boolean; volume?: number; muted?: boolean; rate?: number; interval?: number } = {};
-    const apply = () => {
-      const { isPlaying, volume, muted, playbackRate, config } = store.getState();
-      if (isPlaying !== applied.isPlaying) {
-        if (isPlaying) player.play();
-        else player.pause();
+    // What the player was last given, or `null` while another player drives the store
+    let applied: { isPlaying?: boolean; volume?: number; muted?: boolean; rate?: number; interval?: number } | null =
+      null;
+    let drove = false;
+
+    const sync = () => {
+      const state = store.getState();
+      if (state.player !== player) {
+        // Another `VideoPlayer` under the provider drives the store now: this one waits, paused
+        if (applied?.isPlaying) player.pause();
+        applied = null;
+        return;
       }
-      if (volume !== applied.volume) player.volume = volume;
-      if (muted !== applied.muted) player.muted = muted;
-      if (playbackRate !== applied.rate && playbackRate > 0) player.rate = playbackRate;
-      if (config.progressUpdateInterval !== applied.interval) {
+      if (!applied) {
+        applied = drove ? { isPlaying: player.isPlaying } : {};
+        if (drove) {
+          // The other one unmounted: the store takes this player's state back
+          latest.current.attach();
+          latest.current.catchUp(true);
+        }
+        drove = true;
+      }
+      const { isPlaying, volume, muted, playbackRate, config } = store.getState();
+      const last = applied;
+      const told = following.current !== isPlaying;
+      const starts = isPlaying && last.isPlaying !== true;
+      // Only while playing, and ahead of play(): iOS starts playing as its rate is set, and its clock
+      // can stall if the rate changes in the first moments of playback
+      if (isPlaying && playbackRate > 0 && (starts || playbackRate !== last.rate) && player.rate !== playbackRate) {
+        player.rate = playbackRate;
+      }
+      if (isPlaying !== last.isPlaying && told) {
+        if (isPlaying) {
+          latest.current.play();
+          if (PLAY_RESETS_RATE && playbackRate !== 1) player.rate = playbackRate;
+        } else {
+          player.pause();
+        }
+      }
+      if (muted !== last.muted) player.muted = muted;
+      // Android mutes by setting the volume to 0, so a volume set while muted would unmute: it waits
+      if (!muted && (volume !== last.volume || muted !== last.muted)) player.volume = volume;
+      if (config.progressUpdateInterval !== last.interval) {
         player.progressUpdateInterval = config.progressUpdateInterval;
       }
       applied = { isPlaying, volume, muted, rate: playbackRate, interval: config.progressUpdateInterval };
     };
-    apply();
-    return store.subscribe(apply);
+
+    // A change made while syncing (the store taking a player's state back) syncs again after it
+    let syncing = false;
+    let again = false;
+    const run = () => {
+      if (syncing) {
+        again = true;
+        return;
+      }
+      syncing = true;
+      try {
+        do {
+          again = false;
+          sync();
+        } while (again);
+      } finally {
+        syncing = false;
+      }
+    };
+    run();
+    return store.subscribe(run);
   }, [store, player]);
 
-  const attachView = useCallback((view: VideoViewRef | null) => commands.attachView(view), [commands]);
-
-  /**
-   * The platform's controls play and pause the video while they're in charge (native fullscreen,
-   * picture-in-picture), past the store, so as they hand back the store takes the player's state:
-   * the toolkit's play button then matches what the video does. Not while buffering, when Android
-   * reports a video that's about to play as paused.
-   */
-  const takePlayingFromPlayer = () => {
-    const state = store.getState();
-    if (state.buffering) return;
-    const playing = player.isPlaying;
-    if (playing !== state.isPlaying) commands.setPlaying(playing);
-  };
+  const attachView = useCallback(
+    (next: VideoViewRef | null) => {
+      if (next) commands.attachView(next);
+      else if (view.current) commands.detachView(view.current);
+      view.current = next;
+    },
+    [commands]
+  );
 
   const viewHandlers = {
     onPictureInPictureChange: (isActive: boolean) => {
       dispatch({ type: 'SET_PICTURE_IN_PICTURE', payload: isActive });
-      if (!isActive) takePlayingFromPlayer();
+      if (!isActive) takeStateFromPlayer();
       if (isActive) {
         store.getState().config.onEnterPictureInPicture?.();
       } else {
@@ -285,7 +507,7 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
       if (nativeFullscreen) {
         setNativeControls(isActive);
         commands.syncNativeFullscreen(isActive);
-        if (!isActive) takePlayingFromPlayer();
+        if (!isActive) takeStateFromPlayer();
       }
       viewProps?.onFullscreenChange?.(isActive);
     },
@@ -311,6 +533,7 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
   );
 
   const resizeMode = viewProps?.resizeMode ?? 'contain';
+  const protectedOrTV = PlatformUtils.isTV() || (typeof source === 'object' && !!source.drm);
 
   const surfaceTestID = useTestID('surface', viewProps?.testID);
   // By content, as apps often pass these inline: a new object re-sends every prop to the native view
@@ -352,8 +575,10 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
         pictureInPicture={enablePictureInPicture}
         fullscreenOrientation={enableScreenRotation ? 'landscape' : 'all'}
         fullscreenAutorotate
-        // A TextureView on Android, so the video composes with the toolkit's overlays and animations
-        surfaceType="texture"
+        keepScreenAwake={keepScreenAwake}
+        // A TextureView on Android, so the video composes with the toolkit's overlays and animations,
+        // but not for DRM, which a TextureView can't show, nor on TV, where it caps 4K and HDR
+        surfaceType={protectedOrTV ? 'surface' : 'texture'}
         // ExoPlayer's own view took the D-pad's focus on Android TV, under the toolkit's controls,
         // and kept it: they're the ones to focus
         focusable={false}
@@ -375,7 +600,8 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
  *
  * On web, react-native-video can't create a player while rendering on the server (Next.js
  * prerendering, for one), so the player is created once the component mounts in the browser, and
- * once its SRT subtitle files are converted to WebVTT, with a black placeholder until then.
+ * once the subtitle files it fetches itself (SRT, and other sites' files) are in, with a black
+ * placeholder until then.
  *
  * @param {VideoSurfaceProps} props - The props for the component.
  * @returns {React.ReactElement} The video surface.

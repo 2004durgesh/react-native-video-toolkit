@@ -1,6 +1,6 @@
 import React, { useImperativeHandle, type Ref } from 'react';
 import { act, render, screen } from '@testing-library/react-native';
-import { Dimensions } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import type { VideoRuntimeError } from 'react-native-video';
 import { VideoProvider, useVideo } from '../../providers';
@@ -58,7 +58,7 @@ describe('a new video in the same player', () => {
     const first = lastPlayer();
     await load();
     await send((current) => current.progress(30));
-    await send((current) => current.emit('onError', error('Network lost')));
+    await send((current) => current.fail('Network lost'));
     expect(state().error).toBe('Network lost');
     expect(handle.current!.settings.audioTracks).toHaveLength(1);
     expect(handle.current!.settings.videoTracks).toHaveLength(1);
@@ -117,6 +117,94 @@ describe('a new video in the same player', () => {
     );
     expect(state().duration).toBe(42);
   });
+
+  it("takes the load of a player whose onLoad came before the toolkit listened, as it's ready (iOS)", async () => {
+    await render(
+      player('https://example.com/a.mp4', {}, { setup: (created) => Object.assign(created, { status: 'loading' }) })
+    );
+    expect(state().duration).toBe(0);
+    await send((current) => {
+      Object.assign(current, { status: 'readyToPlay', duration: 42 });
+      current.emit('onStatusChange', 'readyToPlay');
+    });
+    expect(state().duration).toBe(42);
+  });
+
+  it('starts the position where the player starts the video (`startPosition`)', async () => {
+    await render(player('https://example.com/a.mp4'));
+    await send((current) => current.load({ currentTime: 30 }));
+    expect(handle.current!.progress.currentTime).toBe(30);
+  });
+
+  it("takes the volume, mute and rate the app's setup gives the player, and stays paused", async () => {
+    await render(
+      player(
+        'https://example.com/a.mp4',
+        {},
+        {
+          setup: (created) => {
+            Object.assign(created, { volume: 0.3, muted: true, rate: 1.5 });
+          },
+        }
+      )
+    );
+    await act(async () => {});
+    expect(state()).toMatchObject({ volume: 0.3, muted: true, playbackRate: 1.5, isPlaying: false });
+    expect(lastPlayer()).toMatchObject({ volume: 0.3, muted: true, isPlaying: false });
+  });
+});
+
+describe('two players under one provider', () => {
+  const two = (withSecond: boolean) => (
+    <GestureHandlerRootView>
+      <VideoProvider config={{ autoPlay: false }}>
+        <VideoPlayer source={{ uri: 'https://example.com/a.mp4' }}>
+          <Inspector handle={handle} />
+        </VideoPlayer>
+        {withSecond ? <VideoPlayer source={{ uri: 'https://example.com/b.mp4' }} /> : null}
+      </VideoProvider>
+    </GestureHandlerRootView>
+  );
+
+  it('lets the last one mounted drive the store, and gives it back to the first as it unmounts', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender } = await render(two(false));
+    const first = lastPlayer();
+    await act(() => first.load({ duration: 60 }));
+    await act(() => handle.current!.store.dispatch({ type: 'SET_PLAYING', payload: true }));
+
+    // A screen with its own player on top of this one, say
+    await rerender(two(true));
+    const second = lastPlayer();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the same VideoProvider'));
+    expect(state().player).toBe(second);
+    // The first waits, paused, and the second starts as `autoPlay` says
+    expect(first.isPlaying).toBe(false);
+    expect(state().isPlaying).toBe(false);
+    await act(() => second.load({ duration: 30 }));
+    expect(state().duration).toBe(30);
+    // The first one's events are its own
+    await act(() => first.progress(50));
+    expect(handle.current!.progress.currentTime).toBe(0);
+
+    await rerender(two(false));
+    expect(second.released).toBe(true);
+    expect(state().player).toBe(first);
+    expect(state()).toMatchObject({ duration: 60, isPlaying: false });
+    expect(handle.current!.progress.currentTime).toBe(50);
+  });
+
+  it('starts the next player as `autoPlay` says once the last one is gone', async () => {
+    const { rerender } = await render(player('https://example.com/a.mp4'));
+    await act(() => handle.current!.store.dispatch({ type: 'SET_PLAYING', payload: true }));
+    const store = handle.current!.store;
+    await rerender(
+      <GestureHandlerRootView>
+        <VideoProvider config={{ autoPlay: false }}>{null}</VideoProvider>
+      </GestureHandlerRootView>
+    );
+    expect(store.getState()).toMatchObject({ player: null, isPlaying: false });
+  });
 });
 
 describe('the native view', () => {
@@ -131,6 +219,61 @@ describe('the native view', () => {
     await act(() => Dimensions.set({ window, screen: window }));
     expect(nativeVideo().props.style).toBe(before.style);
     expect(nativeVideo().props.poster).toBe(before.poster);
+  });
+
+  it('keeps the screen on only while playing on Android, which would keep it on while paused', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(player('https://example.com/a.mp4'));
+    expect(nativeVideo().props.keepScreenAwake).toBe(false);
+    await act(() => handle.current!.store.dispatch({ type: 'SET_PLAYING', payload: true }));
+    expect(nativeVideo().props.keepScreenAwake).toBe(true);
+  });
+
+  it('draws DRM video on a SurfaceView, as a TextureView shows it black, and other video on a TextureView', async () => {
+    const { rerender } = await render(player('https://example.com/a.mp4'));
+    expect(nativeVideo().props.surfaceType).toBe('texture');
+    await rerender(
+      <GestureHandlerRootView>
+        <VideoProvider>
+          <VideoPlayer source={{ uri: 'https://example.com/a.mpd', drm: { licenseUrl: 'https://example.com/license' } }} />
+        </VideoProvider>
+      </GestureHandlerRootView>
+    );
+    expect(nativeVideo().props.surfaceType).toBe('surface');
+  });
+});
+
+describe('tracks', () => {
+  it("lists no qualities on web, where the browser picks them and picking none turns the picture off", async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await render(player('https://example.com/a.m3u8'));
+    await load();
+    expect(handle.current!.settings.videoTracks).toEqual([]);
+    expect(lastPlayer().selectVideoTrack).not.toHaveBeenCalled();
+  });
+
+  it("takes the audio and subtitles picked with the platform's controls as native fullscreen closes", async () => {
+    await render(player('https://example.com/a.m3u8', { fullscreenMode: 'native' }));
+    const english = { id: 'builtin-English-en', label: 'English', language: 'en', selected: false };
+    const french = { id: 'builtin-Français-fr', label: 'Français', language: 'fr', selected: false };
+    await send((current) => {
+      current.audioTracks = [
+        { id: 'a0', label: 'English', language: 'en', selected: true },
+        { id: 'a1', label: 'Français', language: 'fr', selected: false },
+      ];
+      current.textTracks = [english, french];
+      current.load();
+    });
+    expect(handle.current!.settings.audioTrack?.id).toBe('a0');
+    await act(() => screen.getByTestId('native-video').props.onFullscreenChange(true));
+    // The viewer picks French audio and subtitles in the platform's menus, which the store doesn't hear of
+    Object.assign(lastPlayer(), { selectedAudioTrackId: 'a1', selectedTrack: french });
+    lastPlayer().selectAudioTrack.mockClear();
+    await act(() => screen.getByTestId('native-video').props.onFullscreenChange(false));
+    expect(handle.current!.settings.audioTrack?.id).toBe('a1');
+    expect(handle.current!.settings.textTrack?.id).toBe(french.id);
+    // Already the player's: nothing goes back to it
+    expect(lastPlayer().selectAudioTrack).not.toHaveBeenCalled();
   });
 });
 
@@ -175,12 +318,24 @@ describe('player events', () => {
     expect(lastPlayer().seekTo).toHaveBeenLastCalledWith(0);
   });
 
-  it('stops buffering on an error, which Android reports without the end of buffering', async () => {
+  it('stops buffering when the player fails, whatever it reported last', async () => {
     await render(player('https://example.com/a.mp4'));
     await send((current) => current.emit('onBuffer', true));
     expect(state().buffering).toBe(true);
-    await send((current) => current.emit('onError', error('Decoder failed')));
-    expect(state().buffering).toBe(false);
+    await send((current) => current.fail('Decoder failed'));
+    expect(state()).toMatchObject({ buffering: false, error: 'Decoder failed' });
+  });
+
+  it("plays on after a failed call, which isn't an error the viewer sees", async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const onError = jest.fn();
+    await render(player('https://example.com/a.mp4', {}, { events: { onError } }));
+    await load();
+    // react-native-video reports a track picked before the source loaded, say, and plays on
+    await send((current) => current.emit('onError', error('Track selection failed')));
+    expect(state().error).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
   });
 
   it("calls the app's events after the toolkit's own handling, and the ones it doesn't handle", async () => {
@@ -192,6 +347,14 @@ describe('player events', () => {
     await send((current) => current.emit('onSeek', 12));
     expect(seen).toEqual([60]);
     expect(onSeek).toHaveBeenCalledWith(12);
+  });
+
+  it("keeps the toolkit's listeners when the app's events change, as a new one hears onLoadStart again", async () => {
+    const { rerender } = await render(player('https://example.com/a.mp4', {}, { events: { onSeek: () => {} } }));
+    const added = jest.spyOn(lastPlayer(), 'addEventListener');
+    await rerender(player('https://example.com/a.mp4', {}, { events: { onSeek: () => {}, onBandwidthUpdate: () => {} } }));
+    expect(added.mock.calls.map(([name]) => name).sort()).toEqual(['onBandwidthUpdate', 'onSeek']);
+    expect(lastPlayer().listenerCount('onLoadStart')).toBe(1);
   });
 
   it('listens once per event however often the player renders', async () => {

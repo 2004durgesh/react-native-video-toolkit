@@ -26,7 +26,7 @@ List the files in the source's `externalSubtitles`:
 
 Each file has a `label`, shown in the menu, a `language` code such as `en` or `es`, a `type` and a `uri`. You can leave `type` out when the URL ends in the file's extension.
 
-The player downloads the files with the source's `headers`, the same as the video. A file can't have headers of its own.
+On Android and iOS, the player downloads the files with the source's `headers`, the same as the video. A file can't have headers of its own. The browser sends no headers, for the video or for its files.
 
 ### Formats
 
@@ -38,7 +38,7 @@ The player downloads the files with the source's `headers`, the same as the vide
 
 For an app on iOS and Android, give WebVTT files: they work everywhere.
 
-On web, the toolkit downloads each SRT file itself, so its host has to allow requests from your site (CORS). The video waits for these files, for 5 seconds at most. A file that fails to download in that time is left out of the list, and the video plays without it.
+On web, the browser's player loads only WebVTT files from your page's own site, so the toolkit downloads each SRT file, and each file on another site, itself. Their hosts have to allow requests from your site (CORS). The video waits for these files, for 5 seconds at most. A file that fails to download in that time is left out of the list, and the video plays without it.
 
 ## Subtitles in the stream
 
@@ -111,7 +111,7 @@ video::cue {
 - **Subtitles don't move clear of the controls.** The player draws them where the platform puts them, so the bottom controls can cover them while they show. On Android, `bottomPadding` keeps them higher.
 - **iOS shows only WebVTT files.** Other formats don't show there.
 - **TTML files** aren't supported as subtitle files.
-- **Per-file request headers** aren't supported: every file gets the source's `headers`.
+- **Per-file request headers** aren't supported: on Android and iOS every file gets the source's `headers`, and on web none does.
 
 <Callout type="info">
   Moving from toolkit 1.x, where the toolkit drew subtitles itself? See [Subtitles](/docs/migration-v7#7-subtitles) in

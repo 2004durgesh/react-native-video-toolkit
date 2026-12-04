@@ -48,6 +48,11 @@ interface VideoProviderState extends VideoState {
    */
   player: VideoPlayer | null;
   /**
+   * The players of every mounted `VideoPlayer`, the one driving the store last. One unmounting gives
+   * the store back to the one mounted before it.
+   */
+  mountedPlayers: readonly VideoPlayer[];
+  /**
    * Whether the controls are visible.
    */
   controlsVisible: boolean;
@@ -69,7 +74,10 @@ interface VideoProviderState extends VideoState {
 /** @internal */
 type Action =
   | { type: 'INITIALIZE'; payload: { theme?: ThemeOverrides; config?: Partial<VideoPlayerConfig> } }
-  | { type: 'SET_PLAYER'; payload: VideoPlayer | null }
+  /** A `VideoPlayer` mounted, or got a new player for a new source (`replaces`): it drives the store. */
+  | { type: 'SET_PLAYER'; payload: VideoPlayer; replaces?: VideoPlayer | null }
+  /** A `VideoPlayer` unmounted: the one mounted before it, if any, drives the store again. */
+  | { type: 'CLEAR_PLAYER'; payload: VideoPlayer }
   | { type: 'SET_CONTROLS_VISIBLE'; payload: boolean }
   | { type: 'SET_VOLUME'; payload: number }
   | { type: 'SET_MUTED'; payload: boolean }
@@ -103,6 +111,7 @@ const initialState: Omit<VideoProviderState, 'dimensions' | 'portalHostName'> = 
   config: defaultConfig,
   theme: defaultTheme,
   player: null,
+  mountedPlayers: [],
   controlsVisible: true,
   videoLayout: { x: 0, y: 0, width: 0, height: 0 },
 };
@@ -148,8 +157,32 @@ function videoReducer(state: VideoProviderState, action: Action): VideoProviderS
     }
     case 'SET_CONTROLS_VISIBLE':
       return set('controlsVisible', action.payload);
-    case 'SET_PLAYER':
-      return set('player', action.payload);
+    case 'SET_PLAYER': {
+      const { payload, replaces } = action;
+      const mountedPlayers = [
+        ...state.mountedPlayers.filter((mounted) => mounted !== payload && mounted !== replaces),
+        payload,
+      ];
+      const same =
+        state.player === payload &&
+        mountedPlayers.length === state.mountedPlayers.length &&
+        mountedPlayers.every((mounted, i) => mounted === state.mountedPlayers[i]);
+      if (same) return state;
+      // A new source keeps playing; a `VideoPlayer` mounting over another starts as `autoPlay` says
+      if (replaces) return { ...state, player: payload, mountedPlayers };
+      return { ...state, player: payload, mountedPlayers, isPlaying: state.config.autoPlay, buffering: false };
+    }
+    case 'CLEAR_PLAYER': {
+      if (!state.mountedPlayers.includes(action.payload)) return state;
+      const mountedPlayers = state.mountedPlayers.filter((mounted) => mounted !== action.payload);
+      const player = mountedPlayers[mountedPlayers.length - 1] ?? null;
+      // The last one gone: the next player under this provider starts as `autoPlay` says, not as
+      // this one was left
+      if (!player) {
+        return { ...state, player, mountedPlayers, isPlaying: state.config.autoPlay, buffering: false };
+      }
+      return { ...state, player, mountedPlayers };
+    }
     case 'SET_PLAYING':
       if (action.payload && state.ended) return { ...state, isPlaying: true, ended: false };
       return set('isPlaying', action.payload);

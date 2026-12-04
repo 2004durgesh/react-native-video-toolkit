@@ -13,6 +13,31 @@ import { VideoProvider } from 'react-native-video-toolkit';
 export const VideoPlayerComponent = () => <VideoProvider>{/* Your video player content */}</VideoProvider>;
 ```
 
+## One player per provider
+
+A provider drives one player at a time. When a second `VideoPlayer` mounts under the same provider, such as a screen with its own player opened over another one, it takes over: the first video pauses, and the controls and hooks follow the second. When the second unmounts, the first takes over again, paused where it was left. To show two players at once, give each its own `VideoProvider`.
+
+When the last `VideoPlayer` under a provider unmounts, the next one to mount starts as `config.autoPlay` says.
+
+## Pause when the screen loses focus
+
+A navigator keeps a screen mounted when you open another one, so its video keeps playing. Pause it as the screen loses focus, with [`usePlayback()`](../hooks/media-hooks#useplayback) anywhere under the provider:
+
+```tsx
+import { useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { usePlayback } from 'react-native-video-toolkit';
+
+// Render it inside the VideoPlayer, or anywhere else under its VideoProvider
+export const PauseOnBlur = () => {
+  const { setPlaying } = usePlayback();
+  useFocusEffect(useCallback(() => () => setPlaying(false), [setPlaying]));
+  return null;
+};
+```
+
+Pause through the toolkit rather than with the player's own `pause()`, so the controls show the video as paused. When the system pauses the video itself (a phone call, another app playing audio, the lock screen, unplugged headphones), the controls follow on their own.
+
 ## Props
 
 | Prop         | Type                                                              | Default    | Description                                                                                                                                         |

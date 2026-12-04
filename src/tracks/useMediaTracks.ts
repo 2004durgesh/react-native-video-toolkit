@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { Platform } from 'react-native';
 import type { AudioTrack, VideoPlayer, VideoTrack } from 'react-native-video';
 import { useTrackSettings } from './useTrackSettings';
 import type { CustomAudioTrack, CustomVideoTrack } from '../types';
@@ -7,6 +8,13 @@ import { languageCode } from './language';
 import { pickAudioTrack, pickVideoTrack } from './selection';
 
 type ListedTrack = { id?: string; label?: string; language?: string; width?: number; height?: number };
+
+/**
+ * Whether the player can pick a quality. The browser's `videoTracks` (Safari only) are the file's
+ * own tracks, with no heights, and selecting none of them, which react-native-video does for
+ * automatic quality, turns the picture off: the browser picks the rendition itself.
+ */
+const selectsQuality = () => Platform.OS !== 'web';
 
 const signature = (track: ListedTrack) => `${track.id}|${track.label}|${track.language}|${track.width}x${track.height}`;
 
@@ -139,6 +147,7 @@ export const useMediaTracks = (
     const state = source.current;
     state.playerVideo = playerTracks;
     const isCustom = !!custom.current.video;
+    if (!selectsQuality()) return;
     // A custom list starts at the video's own height, known once it loads
     if (isCustom && !state.loaded) return;
     const listed: CustomVideoTrack[] = custom.current.video ?? dedupeVideoTracks(playerTracks);
@@ -166,6 +175,7 @@ export const useMediaTracks = (
   }, [player, audioTrack, audioTracks]);
 
   useEffect(() => {
+    if (!selectsQuality()) return;
     if (source.current.videoFor !== player || (videoTrack && !videoTracks.includes(videoTrack))) return;
     const id = videoTrack ? resolveVideoTrackId(videoTrack, source.current.playerVideo) : undefined;
     if (id === player.selectedVideoTrackId) return;
@@ -194,5 +204,24 @@ export const useMediaTracks = (
     },
     onAudioTracks: listAudio,
     onVideoTracks: listVideo,
+    /**
+     * The platform's own controls (native fullscreen) handed back: the viewer may have picked
+     * another audio track there, which the settings then show.
+     */
+    takeFromPlayer: () => {
+      const state = source.current;
+      if (state.audioFor !== player) return;
+      const id = player.selectedAudioTrackId;
+      const chosen = state.playerAudio.find((track) => track.id === id);
+      if (!chosen) return;
+      const language = languageCode(chosen.language);
+      const tracks = shown.current.audioTracks;
+      const listed =
+        tracks.find((track) => resolveAudioTrackId(track, state.playerAudio) === id) ??
+        tracks.find((track) => !!language && languageCode(track.language) === language);
+      if (!listed || listed === shown.current.audioTrack) return;
+      shown.current.audioTrack = listed;
+      setAudioTrack(listed);
+    },
   };
 };

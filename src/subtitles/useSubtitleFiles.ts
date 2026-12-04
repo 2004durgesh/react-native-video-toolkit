@@ -2,7 +2,7 @@ import type { VideoPlayerSource } from '../types/video';
 
 /**
  * The source as the player gets it. Android and iOS load the source's subtitle files themselves;
- * the browser version converts SRT files first.
+ * the browser version fetches SRT files and other sites' files first.
  *
  * @param {VideoPlayerSource} source - The source `VideoPlayer` was given.
  * @returns An object with the following properties:

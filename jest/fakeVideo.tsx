@@ -2,13 +2,14 @@
 // `FakeVideoPlayer`, an event emitter whose events tests send with `emit`, and `VideoView` is a
 // plain view (test ID `native-video`) whose props tests read.
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import type {
   AllPlayerEvents,
   AudioTrack,
   OnLoadData,
   TextTrack,
   VideoPlayerStatus,
+  VideoRuntimeError,
   VideoTrack,
   VideoViewProps,
 } from 'react-native-video';
@@ -22,14 +23,55 @@ export const players: FakeVideoPlayer[] = [];
 /**
  * A player that does nothing by itself. Tests send its events with `emit` (or `load`), set what its
  * getters return (`audioTracks`, `videoTracks`, `textTracks`, `status`...), and check its spies.
+ *
+ * Like react-native-video 7.0.0-rc.0, by `Platform.OS`: on iOS setting the rate starts playing (it's
+ * AVPlayer's rate), and the rate reads 0 while paused; on Android, muting sets the volume to 0, so
+ * setting the volume unmutes.
  */
 export class FakeVideoPlayer {
   readonly source: unknown;
   released = false;
 
-  volume = 1;
-  muted = false;
-  rate = 1;
+  private playerVolume = 1;
+  private playerMuted = false;
+  // Android's volume to go back to on unmute
+  private userVolume = 1;
+  private playerRate = 1;
+  /** Every rate written, with whether the player was playing as it was. */
+  rateWrites: { rate: number; playing: boolean }[] = [];
+
+  get volume() {
+    return this.playerVolume;
+  }
+  set volume(value: number) {
+    this.playerVolume = value;
+    this.userVolume = value;
+  }
+  get muted() {
+    return Platform.OS === 'android' ? this.playerVolume === 0 : this.playerMuted;
+  }
+  set muted(value: boolean) {
+    if (Platform.OS !== 'android') {
+      this.playerMuted = value;
+      return;
+    }
+    if (value === this.muted) return;
+    if (value) {
+      this.userVolume = this.playerVolume;
+      this.playerVolume = 0;
+    } else {
+      this.playerVolume = this.userVolume;
+    }
+  }
+  get rate() {
+    return Platform.OS === 'ios' && !this.isPlaying ? 0 : this.playerRate;
+  }
+  set rate(value: number) {
+    this.rateWrites.push({ rate: value, playing: this.isPlaying });
+    this.playerRate = value;
+    if (Platform.OS === 'ios' && value > 0) this.isPlaying = true;
+  }
+
   loop = false;
   progressUpdateInterval = 250;
   ignoreSilentSwitchMode = 'auto';
@@ -110,6 +152,13 @@ export class FakeVideoPlayer {
     this.emit('onLoadStart', { sourceType: 'network', source: this.source as never });
     this.status = 'readyToPlay';
     this.emit('onLoad', loaded);
+  }
+
+  /** Fails, as a player that can't play the source does: its status is `error`, then `onError`. */
+  fail(message: string) {
+    this.status = 'error';
+    this.isPlaying = false;
+    this.emit('onError', { message } as VideoRuntimeError);
   }
 
   /** Reports the position, with 10 s buffered past it by default. */

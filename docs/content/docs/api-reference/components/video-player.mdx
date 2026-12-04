@@ -50,20 +50,20 @@ export default function App() {
 
 ## Props
 
-| Prop                | Type                                                           | Required | Default | Description                                                                                                                                                                                                                                                    |
-| ------------------- | -------------------------------------------------------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `source`            | `VideoConfig \| VideoSource`                                   | Yes      | –       | A URL, a `require()`d file, or a react-native-video [`VideoConfig`](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/player/video-player) (`uri`, `headers`, `drm`, `bufferConfig`, `externalSubtitles`...). `require()` sources don't work on web. |
-| `children`          | `ReactNode`                                                    | No       | –       | Optional custom overlay or controls.                                                                                                                                                                                                                           |
-| `containerStyle`    | `StyleProp<ViewStyle>`                                         | No       | –       | Style applied to the root container.                                                                                                                                                                                                                           |
-| `viewProps`         | `Partial<Omit<VideoViewProps, 'player'>>`                      | No       | –       | Props passed to react-native-video's [`VideoView`](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/video-view/props), such as `resizeMode`, `poster` or `surfaceType`.                                                                             |
-| `events`            | `Partial<AllPlayerEvents>`                                     | No       | –       | Player event callbacks (`onLoad`, `onProgress`, `onEnd`, `onError`...). They run after the toolkit's own handling. See [player events](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/player/events).                                             |
-| `setup`             | `(player: VideoPlayer) => void`                                | No       | –       | Sets up each new react-native-video player, once per source, before it plays: `loop`, `playInBackground`, `mixAudioMode` and its other properties. See [Setting Up the Player](#setting-up-the-player).                                                        |
-| `gestureProps`      | [`GestureHandlerProps`](../types/gestures#gesturehandlerprops) | No       | –       | Props for the built-in `GestureHandler` (e.g. double-tap to seek).                                                                                                                                                                                             |
-| `videoStyle`        | `StyleProp<ViewStyle>`                                         | No       | –       | Style applied to the [video](./core/video-surface.mdx) component.                                                                                                                                                                                              |
-| `customAudioTracks` | `CustomAudioTrack[]`                                           | No       | –       | Audio tracks to list instead of the source's own. Passing them turns custom audio tracks on. Picking one selects the player's track with the same `id`, else the first in its `language`, else the one with its `label`.                                       |
-| `customVideoTracks` | `CustomVideoTrack[]`                                           | No       | –       | Qualities to list instead of the source's own, with labels. Passing them turns custom video tracks on, and the settings menu shows the list as it is, without its own Auto entry. See [CustomVideoTrack](../types/video#customvideotrack).                     |
-| `testID`            | `string`                                                       | No       | `video` | Identifies the player in end-to-end tests. Its parts' IDs start with it, so give each player on a screen its own. See [Testing](/docs/testing).                                                                                                                |
-| `...props`          | `ViewProps`                                                    | No       | –       | Other `View` props go to the player's outer view.                                                                                                                                                                                                              |
+| Prop                | Type                                                           | Required | Default | Description                                                                                                                                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `source`            | `VideoConfig \| VideoSource`                                   | Yes      | –       | A URL, a `require()`d file, or a react-native-video [`VideoConfig`](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/player/video-player) (`uri`, `headers`, `drm`, `bufferConfig`, `externalSubtitles`...). On web, see [Web](#web).                                     |
+| `children`          | `ReactNode`                                                    | No       | –       | Optional custom overlay or controls.                                                                                                                                                                                                                                                 |
+| `containerStyle`    | `StyleProp<ViewStyle>`                                         | No       | –       | Style applied to the root container.                                                                                                                                                                                                                                                 |
+| `viewProps`         | `Partial<Omit<VideoViewProps, 'player'>>`                      | No       | –       | Props passed to react-native-video's [`VideoView`](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/video-view/props), such as `resizeMode`, `poster` or `surfaceType`. On Android the video is on a `'texture'`, or on a `'surface'` for a source with `drm` and on TV.  |
+| `events`            | `Partial<AllPlayerEvents>`                                     | No       | –       | Player event callbacks (`onLoad`, `onProgress`, `onEnd`, `onError`...). They run after the toolkit's own handling. See [player events](https://docs.thewidlarzgroup.com/react-native-video/docs/v7/player/events).                                                                   |
+| `setup`             | `(player: VideoPlayer) => void`                                | No       | –       | Sets up each new react-native-video player, once per source, before it plays: `loop`, `playInBackground`, `mixAudioMode` and its other properties. A `volume`, `muted` or `rate` set here goes to the toolkit, which owns them. See [Setting Up the Player](#setting-up-the-player). |
+| `gestureProps`      | [`GestureHandlerProps`](../types/gestures#gesturehandlerprops) | No       | –       | Props for the built-in `GestureHandler` (e.g. double-tap to seek).                                                                                                                                                                                                                   |
+| `videoStyle`        | `StyleProp<ViewStyle>`                                         | No       | –       | Style applied to the [video](./core/video-surface.mdx) component.                                                                                                                                                                                                                    |
+| `customAudioTracks` | `CustomAudioTrack[]`                                           | No       | –       | Audio tracks to list instead of the source's own. Passing them turns custom audio tracks on. Picking one selects the player's track with the same `id`, else the first in its `language`, else the one with its `label`.                                                             |
+| `customVideoTracks` | `CustomVideoTrack[]`                                           | No       | –       | Qualities to list instead of the source's own, with labels. Passing them turns custom video tracks on, and the settings menu shows the list as it is, without its own Auto entry. See [CustomVideoTrack](../types/video#customvideotrack).                                           |
+| `testID`            | `string`                                                       | No       | `video` | Identifies the player in end-to-end tests. Its parts' IDs start with it, so give each player on a screen its own. See [Testing](/docs/testing).                                                                                                                                      |
+| `...props`          | `ViewProps`                                                    | No       | –       | Other `View` props go to the player's outer view.                                                                                                                                                                                                                                    |
 
 <Callout type="info">
   `VideoConfig`, `VideoSource`, `VideoViewProps`, `AllPlayerEvents`, `VideoPlayer` (the player's class) and the track
@@ -72,8 +72,9 @@ export default function App() {
 </Callout>
 
 <Callout type="info">
-  Fullscreen is the toolkit's own, so the controls show in fullscreen. Don't use `VideoView`'s native fullscreen through
-  `viewProps`: it shows none of the toolkit's controls.
+  By default fullscreen is the toolkit's own, so its controls show in fullscreen. For react-native-video's fullscreen,
+  with the platform's controls, set `config.fullscreenMode: 'native'` rather than calling `VideoView`'s fullscreen
+  yourself: the toolkit then takes what the viewer did there (playing, the speed, the audio and subtitles) as it closes.
 </Callout>
 
 ---
@@ -202,9 +203,21 @@ The `VideoPlayer` exports several prebuilt UI primitives:
 
 ## Audio tracks and quality
 
-The settings menu lists the source's audio tracks and qualities on iOS, Android and web. iOS lists no qualities for a single video file, such as an MP4. On web the browser has to report them: Safari does, most other browsers don't.
+The settings menu lists the source's audio tracks and qualities on iOS and Android. iOS lists no qualities for a single video file, such as an MP4. On web it lists audio tracks where the browser reports them (Safari does, most other browsers don't), and no qualities: the browser picks the quality itself.
 
 On iOS, picking a quality caps the resolution and bitrate, and the player can still play a lower one when the connection slows. Android plays the exact quality picked. For how the viewer's choices carry over to the next video, see [`useSettings()`](../hooks/settings-hooks#usesettings).
+
+---
+
+## Web
+
+The browser plays the video, so on web:
+
+- **`require()` sources don't play.** Give a URL.
+- **`headers` and `drm` have no effect.** The browser sends no headers with the video or its subtitle files, and DRM isn't supported.
+- **HLS plays where the browser plays it itself**, such as Safari and recent Chrome. DASH doesn't play.
+- **Autoplay can be refused.** Browsers don't start a video with sound before the viewer has interacted with the page. The video then stays paused, and the controls show it paused.
+- **Qualities aren't listed**, as the browser picks the quality itself (see [Audio tracks and quality](#audio-tracks-and-quality)).
 
 ---
 

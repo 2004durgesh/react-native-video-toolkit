@@ -16,8 +16,9 @@ import { PerfProfiler, PerfRun } from '../../perf/perfHarness';
 // Picture-in-picture needs native setup, so the button is opt-in (see the react-native-video plugin in app.json).
 const PLAYER_CONFIG = { enablePictureInPicture: true };
 
-// A remote subtitle file, from Akamai's subtitle test content for Elephants Dream. Its host allows
-// cross-origin requests, so it loads on web too.
+// A remote subtitle file, from Akamai's subtitle test content for Elephants Dream. On web the toolkit
+// fetches it, as the browser's player blocks other sites' files, and its host allows that (CORS). iOS
+// can't load it yet: its host ignores Range requests (react-native-video#5433).
 const remoteSubtitleTracks: SubtitleFile[] = [
   {
     label: 'English',

@@ -99,17 +99,97 @@ describe('the player', () => {
     expect(player.progressUpdateInterval).toBe(100);
     await act(() => handle.current!.volume.setVolume(0.4));
     await act(() => handle.current!.volume.toggleMute());
+    await act(() => handle.current!.playback.setPlaying(true));
     await act(() => handle.current!.rate.setPlaybackRate(1.5));
     expect(player).toMatchObject({ volume: 0.4, muted: true, rate: 1.5 });
   });
 
   it('keeps its rate when the player reports another', async () => {
     const { handle, state } = await setUp();
+    await act(() => handle.current!.playback.setPlaying(true));
     await act(() => handle.current!.rate.setPlaybackRate(1.5));
-    // iOS reports 0 while paused
     await act(() => lastPlayer().emit('onPlaybackRateChange', 0));
     expect(state().playbackRate).toBe(1.5);
     expect(lastPlayer().rate).toBe(1.5);
+  });
+
+  it('keeps a paused video paused as the rate changes, and plays it at that rate', async () => {
+    const { handle } = await setUp();
+    const player = lastPlayer();
+    await act(() => player.load());
+    // iOS plays as its rate is set: none goes to a paused player, `autoPlay: false`'s first one included
+    await act(() => handle.current!.rate.setPlaybackRate(1.5));
+    expect(player.isPlaying).toBe(false);
+    expect(player.rateWrites).toEqual([]);
+    await act(() => handle.current!.playback.setPlaying(true));
+    // Ahead of play(), as a rate changed in playback's first moments can stall iOS's clock
+    expect(player.rateWrites).toEqual([{ rate: 1.5, playing: false }]);
+    expect(player).toMatchObject({ isPlaying: true, rate: 1.5 });
+  });
+
+  it("sets a volume changed while muted on unmute, as Android's mute is a volume of 0", async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const { handle } = await setUp();
+    const player = lastPlayer();
+    await act(() => handle.current!.volume.toggleMute());
+    await act(() => handle.current!.volume.setVolume(0.4));
+    expect(player.muted).toBe(true);
+    await act(() => handle.current!.volume.toggleMute());
+    expect(player).toMatchObject({ muted: false, volume: 0.4 });
+  });
+});
+
+describe('the player playing or pausing by itself', () => {
+  const report = (isPlaying: boolean, isBuffering = false) =>
+    act(() => {
+      lastPlayer().isPlaying = isPlaying;
+      lastPlayer().emit('onPlaybackStateChange', { isPlaying, isBuffering });
+    });
+
+  const playing = async () => {
+    const setup = await setUp();
+    await act(() => lastPlayer().load());
+    await act(() => setup.handle.current!.playback.setPlaying(true));
+    return setup;
+  };
+
+  it('is followed, and not told back, which would cancel its resume after a call', async () => {
+    const { state } = await playing();
+    const player = lastPlayer();
+    player.play.mockClear();
+    player.pause.mockClear();
+    // A call, another app taking the audio, the lock screen
+    await report(false);
+    expect(state()).toMatchObject({ isPlaying: false, controlsVisible: true });
+    expect(player.pause).not.toHaveBeenCalled();
+    // The call ends, or the lock screen plays it
+    await report(true);
+    expect(state().isPlaying).toBe(true);
+    expect(player.play).not.toHaveBeenCalled();
+  });
+
+  it("isn't paused by a video buffering, nor by a report that trails its own play", async () => {
+    const { handle, state } = await playing();
+    // Android and iOS report a video about to play as paused while it buffers
+    await act(() => lastPlayer().emit('onPlaybackStateChange', { isPlaying: false, isBuffering: true }));
+    expect(state().isPlaying).toBe(true);
+    // Paused here, with the player's report of playing still on its way
+    await act(() => handle.current!.playback.setPlaying(false));
+    await act(() => lastPlayer().emit('onPlaybackStateChange', { isPlaying: true, isBuffering: false }));
+    expect(state().isPlaying).toBe(false);
+  });
+
+  it("isn't followed while the source loads", async () => {
+    const { state } = await setUp({ autoPlay: true });
+    await report(false);
+    expect(state().isPlaying).toBe(true);
+  });
+
+  it('pauses when headphones are unplugged, which Android plays on through', async () => {
+    const { state } = await playing();
+    await act(() => lastPlayer().emit('onAudioBecomingNoisy'));
+    expect(state().isPlaying).toBe(false);
+    expect(lastPlayer().pause).toHaveBeenCalled();
   });
 });
 
@@ -272,6 +352,16 @@ describe('native fullscreen', () => {
     lastPlayer().isPlaying = false;
     await act(() => nativeVideo().props.onFullscreenChange(false));
     expect(state().isPlaying).toBe(false);
+  });
+
+  it("takes the speed picked with the platform's controls as fullscreen closes", async () => {
+    const { handle, state } = await setUp({ fullscreenMode: 'native' });
+    await act(() => lastPlayer().load());
+    await act(() => handle.current!.playback.setPlaying(true));
+    await act(() => nativeVideo().props.onFullscreenChange(true));
+    lastPlayer().rate = 2;
+    await act(() => nativeVideo().props.onFullscreenChange(false));
+    expect(state().playbackRate).toBe(2);
   });
 
   it('keeps playing through fullscreen closing while it buffers, as Android reports that as paused', async () => {

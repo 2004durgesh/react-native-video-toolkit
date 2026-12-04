@@ -177,5 +177,23 @@ export const useSubtitleTracks = (player: VideoPlayer, source: VideoPlayerSource
     onTrackChange: () => {
       if (loaded.current === player) list();
     },
+    /**
+     * The platform's own controls (native fullscreen) handed back: the viewer may have picked other
+     * subtitles there, or none, which the settings then show.
+     */
+    takeFromPlayer: () => {
+      if (loaded.current !== player) return;
+      const current = latest.current;
+      const chosen = player.selectedTrack;
+      let next: SubtitleTrack | undefined;
+      if (chosen) next = current.textTracks.find((track) => !isOffTrack(track) && track.id === chosen.id);
+      else if (current.textTrack && !isOffTrack(current.textTrack)) next = OFF_TEXT_TRACK;
+      if (!next || next === current.textTrack) return;
+      // Already the player's selection: nothing to send back
+      pushed.current = { player, id: chosen?.id ?? null };
+      preference.current = next;
+      current.textTrack = next;
+      setTextTrack(next);
+    },
   };
 };

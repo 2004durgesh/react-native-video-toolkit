@@ -180,14 +180,16 @@ If you're using Expo, add the react-native-video config plugin to your `app.json
 
 | Option                          | Default     | Description                                                                                                                                             |
 | ------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enableBackgroundAudio`         | `false`     | Sets the app up so audio can keep playing in the background.                                                                                            |
+| `enableBackgroundAudio`         | `false`     | Adds iOS's `audio` background mode, which picture-in-picture and playing in the background need there. It doesn't keep a video playing by itself.       |
 | `enableAndroidPictureInPicture` | `false`     | Adds the Android manifest settings picture-in-picture needs.                                                                                            |
 | `enableAndroidPlaybackService`  | `true`      | Registers the Android service that background playback and notification controls use, with its permissions. Set it to `false` if your app uses neither. |
 | `androidExtensions`             | both `true` | Which ExoPlayer extensions to include (`useExoplayerHls`, `useExoplayerDash`). Turn one off to make the app smaller if you don't play that stream type. |
 
 <Callout type="info">
-  `enableBackgroundAudio` and `enableAndroidPictureInPicture` are only needed for
-  [picture-in-picture](./api-reference/components/controls/picture-in-picture-button).
+  [Picture-in-picture](./api-reference/components/controls/picture-in-picture-button) needs `enableBackgroundAudio` on
+  iOS and `enableAndroidPictureInPicture` on Android. To keep a video playing while the app is in the background, also
+  set the player's `playInBackground` in `VideoPlayer`'s
+  [`setup`](./api-reference/components/video-player#setting-up-the-player).
 </Callout>
 
 <Callout type="info">

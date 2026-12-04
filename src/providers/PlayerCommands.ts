@@ -143,9 +143,13 @@ export const createPlayerCommands = ({ getState, dispatch, progress, controls }:
     /** Asks for picture-in-picture; the view's `onPictureInPictureChange` reports when it starts. */
     enterPictureInPicture: () => onView((current) => current.enterPictureInPicture()),
     exitPictureInPicture: () => onView((current) => current.exitPictureInPicture()),
-    /** The mounted video view, for picture-in-picture. Only `VideoSurface` calls this. */
-    attachView: (next: PlayerView | null) => {
+    /** The video view of the player driving the store, for picture-in-picture and native fullscreen. Only `VideoSurface` calls this. */
+    attachView: (next: PlayerView) => {
       view = next;
+    },
+    /** A video view went away: forgotten if it's the attached one, not another player's. */
+    detachView: (gone: PlayerView) => {
+      if (view === gone) view = null;
     },
   };
 };

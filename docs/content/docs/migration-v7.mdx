@@ -119,13 +119,29 @@ import { TextTrackType } from 'react-native-video';
 | `ignoreSilentSwitch`, `mixWithOthers`, `playInBackground`, `playWhenInactive` | The player's `ignoreSilentSwitchMode`, `mixAudioMode`, `playInBackground` and `playWhenInactive`, set in `setup`. On iOS the toolkit sets `ignoreSilentSwitchMode` to `'ignore'`, so audio plays with the silent switch on, as before. |
 | `subtitleStyle`                                                               | `theme.subtitles` on `VideoProvider`. See [Subtitles](#7-subtitles).                                                                                                                                                                   |
 | `textTracks`, `selectedTextTrack`, `selectedAudioTrack`, `selectedVideoTrack` | `source.externalSubtitles` for the files, and [`useSettings()`](/docs/api-reference/hooks/settings-hooks)'s `setTextTrack`, `setAudioTrack` and `setVideoTrack` to pick a track.                                                       |
-| `fullscreen`, `fullscreenOrientation`, `fullscreenAutorotate`                 | The toolkit's fullscreen, as before: `useFullscreen()` and `config.enableScreenRotation`.                                                                                                                                              |
+| `fullscreen`, `fullscreenOrientation`, `fullscreenAutorotate`                 | The toolkit's fullscreen, as before: `useFullscreen()` and `config.enableScreenRotation`. For react-native-video's own fullscreen, set `config.fullscreenMode: 'native'`.                                                              |
 | `pictureInPicture`                                                            | The toolkit's [`PictureInPictureButton`](/docs/api-reference/components/controls/picture-in-picture-button) and `usePictureInPicture()`.                                                                                               |
 
 <Callout type="info">
-  Fullscreen is still the toolkit's own, so its controls show in fullscreen. Don't use `VideoView`'s native fullscreen
-  (its `enterFullscreen()` method and fullscreen props): it shows none of the toolkit's controls.
+  Fullscreen is still the toolkit's own by default, so its controls show in fullscreen. For react-native-video's
+  fullscreen, with the platform's controls, set `config.fullscreenMode: 'native'` rather than calling `VideoView`'s
+  `enterFullscreen()` yourself.
 </Callout>
+
+Several events were renamed, and the fullscreen and picture-in-picture ones moved to the view:
+
+| `videoProps` in toolkit 1.x                                                                                                      | Toolkit 2.0                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `onReadyForDisplay`                                                                                                              | `events.onReadyToDisplay`.                                                                                                                                                      |
+| `onPlaybackStateChanged`                                                                                                         | `events.onPlaybackStateChange`, with `{ isPlaying, isBuffering }`.                                                                                                              |
+| `onAudioTracks`, `onVideoTracks`, `onTextTracks`                                                                                 | `useSettings()`'s `audioTracks`, `videoTracks` and `textTracks`, or `events.onAudioTrackChange` and `events.onVideoTrackChange`. No event lists the text tracks.                |
+| `onAudioFocusChanged`                                                                                                            | `events.onAudioFocusChange`, with a `boolean`.                                                                                                                                  |
+| `onIdle`                                                                                                                         | `events.onStatusChange`, with `'idle'`.                                                                                                                                         |
+| `onAspectRatio`                                                                                                                  | The `width` and `height` of `events.onLoad`.                                                                                                                                    |
+| `onFullscreenPlayerWillPresent`, `onFullscreenPlayerDidPresent`, `onFullscreenPlayerWillDismiss`, `onFullscreenPlayerDidDismiss` | `config.onEnterFullscreen` and `config.onExitFullscreen`. With `fullscreenMode: 'native'`, also `viewProps.willEnterFullscreen`, `onFullscreenChange` and `willExitFullscreen`. |
+| `onPictureInPictureStatusChanged`                                                                                                | `config.onEnterPictureInPicture` and `config.onExitPictureInPicture`, or `viewProps.onPictureInPictureChange`, with a `boolean`.                                                |
+| `onRestoreUserInterfaceForPictureInPictureStop`                                                                                  | Remove it: the interface comes back by itself.                                                                                                                                  |
+| `onReceiveAdEvent` and the other ad props                                                                                        | None: react-native-video 7 has no ads.                                                                                                                                          |
 
 Several event payloads changed shape:
 
@@ -138,6 +154,15 @@ Several event payloads changed shape:
 | `onPlaybackRateChange` | `{ playbackRate }`                                    | `number`                                                |
 
 Your `events` callbacks run after the toolkit's own handling, so they can't replace it.
+
+Some of the player's behavior changed too:
+
+- **A looping video's end:** with `player.loop`, `events.onEnd` runs on every pass on iOS and never on Android. The
+  toolkit keeps playing either way.
+- **Android's buffer is smaller:** `minBufferMs` and `maxBufferMs` default to 5000 and 10000 ms, down from 50000. Set
+  `source.bufferConfig` if your app relied on the larger buffer.
+- **Other apps' audio on Android** gets quieter while your video plays, where it used to pause. Set
+  `player.mixAudioMode = 'doNotMix'` in `setup` to pause it as before.
 
 ## 5. `videoRef` → `player`
 
