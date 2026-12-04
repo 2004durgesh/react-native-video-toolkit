@@ -37,13 +37,18 @@ const toSubtitleTracks = (tracks: TextTrack[], files: SubtitleFile[]): SubtitleT
     fileOf.set(track, file);
   };
   const label = (text?: string) => text?.trim().toLowerCase() ?? '';
+  // Android and iOS mark every file `external-`, so only those can be files there, or a stream's own
+  // track labelled like a file would take it. The web player marks none: any track can be one.
+  const marked = tracks.filter(isFileTrack);
+  const candidates = marked.length > 0 ? marked : tracks;
   // The same label first, so a later track's own file isn't taken by an earlier track's looser match
-  for (const track of tracks) claim(track, (file) => !!file.label && label(file.label) === label(track.label));
-  for (const track of tracks.filter(isFileTrack)) {
+  for (const track of candidates) claim(track, (file) => !!file.label && label(file.label) === label(track.label));
+  for (const track of marked) {
     const code = languageCode(track.language);
     claim(track, (file) => !!code && languageCode(file.language) === code);
   }
-  for (const track of tracks) claim(track, (file) => !!file.label && label(track.label).includes(label(file.label)));
+  for (const track of candidates)
+    claim(track, (file) => !!file.label && label(track.label).includes(label(file.label)));
 
   let next = 0;
   return tracks.map((track) => {

@@ -128,10 +128,11 @@ describe('subtitles', () => {
       { id: 'builtin-English-en', label: 'English', language: 'en', selected: false },
       { id: 'external-1', label: 'English', language: 'en', selected: false },
     ]);
+    // The file is the track react-native-video marked as one, not the stream's own of the same name
     const english = settings().textTracks.filter((track) => track.language === 'en');
-    expect(english.map((track) => [track.index, track.source])).toEqual([
-      [0, 'native'],
-      [1000, 'file'],
+    expect(english.map((track) => [track.id, track.index, track.source])).toEqual([
+      ['builtin-English-en', 0, 'native'],
+      ['external-1', 1000, 'file'],
     ]);
   });
 
