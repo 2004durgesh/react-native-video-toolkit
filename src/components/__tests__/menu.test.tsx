@@ -154,10 +154,10 @@ describe('settings menu', () => {
     await setUp();
     await openMenu();
     for (const [row, label] of [
-      ['audio', 'Audio'],
-      ['video', 'Video'],
+      ['video', 'Quality'],
+      ['rate', 'Speed'],
       ['subtitles', 'Subtitles'],
-      ['rate', 'Playback Rate'],
+      ['audio', 'Audio'],
     ] as const) {
       expect(within(screen.getByTestId(`video-settings-${row}`)).getByText(label)).toBeTruthy();
       await press(`video-settings-${row}`);

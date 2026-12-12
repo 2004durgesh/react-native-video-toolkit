@@ -115,7 +115,7 @@ const useSettingsSections = ({ pinSubtitleTrack, slots }: SettingsMenuProps): Se
     return {
       view: 'video',
       id: 'video',
-      label: 'Video',
+      label: 'Quality',
       icon: Quality,
       value: videoTrack ? videoTrackLabel(videoTrack) : 'Auto',
       options: [
@@ -161,7 +161,7 @@ const useSettingsSections = ({ pinSubtitleTrack, slots }: SettingsMenuProps): Se
     () => ({
       view: 'playbackRate',
       id: 'rate',
-      label: 'Playback Rate',
+      label: 'Speed',
       icon: Speed,
       value: `${playbackRate}x`,
       options: playbackRates.map((value) => ({
@@ -175,7 +175,8 @@ const useSettingsSections = ({ pinSubtitleTrack, slots }: SettingsMenuProps): Se
     [playbackRate, playbackRates, setPlaybackRate]
   );
 
-  return useMemo(() => [audio, video, subtitles, rate], [audio, video, subtitles, rate]);
+  // What people change most first: quality and speed, then subtitles and audio
+  return useMemo(() => [video, rate, subtitles, audio], [video, rate, subtitles, audio]);
 };
 
 /** A row of the first view: the section's icon and label, and its current choice. */
@@ -239,7 +240,7 @@ const OptionList = memo(function OptionList({
 /**
  * Renders the settings button and the settings menu it opens.
  *
- * The menu lists audio, video quality, subtitles and playback rate, each opening its list, and is
+ * The menu lists quality, speed, subtitles and audio, each opening its list, and is
  * open while `useSettings().isSettingsMenuVisible` is. It reads the settings itself, so the layout
  * around it doesn't re-render as they change. Its test IDs start with the player's:
  * `video-settings-rate`, `video-settings-rate-1.5`.
