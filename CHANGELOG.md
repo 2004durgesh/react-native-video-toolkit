@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0 (2026-12-12)
+
+* fix: follow the player's own pauses and keep a paused video paused on ios ([626989b](https://github.com/2004durgesh/react-native-video-toolkit/commit/626989b))
+* fix: hand the tv focus between a skip button in the controls and one over the video ([ff6796f](https://github.com/2004durgesh/react-native-video-toolkit/commit/ff6796f))
+* fix: list an hls source's subtitle files on ios under their own labels ([c716448](https://github.com/2004durgesh/react-native-video-toolkit/commit/c716448))
+* fix: match subtitle files only to tracks react-native-video marks as files ([ea54c91](https://github.com/2004durgesh/react-native-video-toolkit/commit/ea54c91))
+* feat: call the settings menu's rows quality and speed, list them first, export the track labels ([9481335](https://github.com/2004durgesh/react-native-video-toolkit/commit/9481335))
+* chore(example): build @expo/ui from source so its patch applies ([2fc2e94](https://github.com/2004durgesh/react-native-video-toolkit/commit/2fc2e94))
+
 ## 2.0.0 (2026-12-01)
 
 * fix: native fullscreen keeps the play state and android's back on its screen ([b296d5a](https://github.com/2004durgesh/react-native-video-toolkit/commit/b296d5a))
