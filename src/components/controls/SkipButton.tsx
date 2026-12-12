@@ -126,7 +126,8 @@ const TVSkipButton = ({
       // Or, with nothing focused in the player, while it waits for its starting focus
       const holder = tvFocus.getHolder();
       if (holder === null ? tvFocus.isWaiting() : holder !== 'progress') tvFocus.setTarget(target);
-    } else if (tvFocus.holds(target)) {
+    } else if (tvFocus.holds(target) && !(tvFocus.isWaiting() && tvFocus.getTarget() !== target)) {
+      // Unless another view asked for it meanwhile: a skip in the controls taking over from one over the video
       tvFocus.setTarget(store.getState().controlsVisible ? 'play' : 'surface');
     }
   }, [visible, target, tvFocus, store]);

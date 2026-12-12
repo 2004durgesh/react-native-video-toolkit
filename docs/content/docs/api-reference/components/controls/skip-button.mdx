@@ -31,6 +31,27 @@ export const Player = ({ episode }) => (
 );
 ```
 
+An overlay's padding doesn't follow the controls, so the button can end up over the progress bar when the bar's row grows (a slot above it, a taller bottom bar). To keep it above the bar while the controls show, render two: one in `DefaultLayout`'s `beforeProgressBar` slot, shown while the controls are, and one in the overlay, shown while they're hidden. Keep both mounted: on TV the focus moves from one to the other as the controls come and go, and a button gives the focus back as it hides.
+
+```tsx
+const controlsVisible = useVideoSelector((state) => state.controlsVisible);
+const skip = currentTime >= intro.start && currentTime < intro.end;
+
+<DefaultLayout
+  slots={{
+    beforeProgressBar: (
+      // A hidden button keeps its size: collapse it outside the intro, so the bar stays where it was
+      <View style={skip ? undefined : { height: 0, overflow: 'hidden' }}>
+        <VideoPlayer.SkipButton label="Skip intro" visible={skip && controlsVisible} onPress={…} />
+      </View>
+    ),
+  }}
+/>
+<VideoPlayer.Overlay style={{ alignItems: 'flex-end', justifyContent: 'flex-end', padding: 24 }}>
+  <VideoPlayer.SkipButton label="Skip intro" visible={skip && !controlsVisible} onPress={…} />
+</VideoPlayer.Overlay>
+```
+
 On phones and the web it's a plain button. On TV it takes the remote's focus as it appears, with the controls shown or hidden, so one press of select skips. See [TV](../../../tv#skip-button).
 
 ---

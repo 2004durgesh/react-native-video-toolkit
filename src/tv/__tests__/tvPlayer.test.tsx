@@ -3,7 +3,7 @@ import React, { useImperativeHandle, type ReactNode, type Ref } from 'react';
 import { Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { VideoProvider, useVideo } from '../../providers';
+import { VideoProvider, useVideo, useVideoSelector } from '../../providers';
 import { VideoPlayer } from '../../components/VideoPlayer';
 import { DefaultLayout } from '../../layouts/DefaultLayout';
 import { BaseButton } from '../../components/common/BaseButton';
@@ -256,6 +256,42 @@ describe('SkipButton on TV', () => {
     await focusOn('video-progress-bar');
     await rerender(player(skip(true)));
     expect(prefersFocus('video-skip')).toBe(false);
+  });
+
+  it('hands the remote between a skip in the controls and one over the video as the controls come and go', async () => {
+    const Skips = () => {
+      const controlsVisible = useVideoSelector((video) => video.controlsVisible);
+      return (
+        <>
+          <DefaultLayout
+            slots={{
+              beforeProgressBar: (
+                <VideoPlayer.SkipButton testID="in-controls" label="Skip" visible={controlsVisible} onPress={onSkip} />
+              ),
+            }}
+          />
+          <VideoPlayer.Overlay>
+            <VideoPlayer.SkipButton testID="over-video" label="Skip" visible={!controlsVisible} onPress={onSkip} />
+          </VideoPlayer.Overlay>
+        </>
+      );
+    };
+    await render(player(<Skips />));
+    await focusOn('video-play-button');
+    await setControlsVisible(false);
+    await blur('video-play-button');
+    await focusOn('over-video');
+
+    await press('up');
+    expect(state().controlsVisible).toBe(true);
+    expect(prefersFocus('in-controls')).toBe(true);
+    expect(prefersFocus('video-play-button')).toBe(false);
+
+    await blur('over-video');
+    await focusOn('in-controls');
+    await setControlsVisible(false);
+    expect(prefersFocus('over-video')).toBe(true);
+    expect(prefersFocus('video-tv-surface')).toBe(false);
   });
 
   it('stays out of the remote’s reach inside hidden controls', async () => {
