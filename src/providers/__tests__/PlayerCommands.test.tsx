@@ -303,6 +303,15 @@ describe('fullscreen', () => {
     expect(state().fullscreen).toBe(false);
     expect(listeners).toHaveLength(0);
   });
+
+  it("lets Android's back button through in fullscreen without backExitsFullscreen", async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const addListener = jest.spyOn(BackHandler, 'addEventListener');
+    const { handle, state } = await setUp({ backExitsFullscreen: false });
+    await act(() => handle.current!.fullscreen.enterFullscreen());
+    expect(state().fullscreen).toBe(true);
+    expect(addListener).not.toHaveBeenCalled();
+  });
 });
 
 describe('native fullscreen', () => {

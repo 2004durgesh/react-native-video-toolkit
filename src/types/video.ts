@@ -100,6 +100,13 @@ export interface VideoPlayerConfig {
    */
   autoHideDelay: number;
   /**
+   * Whether Android's back button leaves fullscreen, as in other video apps, rather than the screen.
+   * Turn it off for a player screen that is always fullscreen: Back then reaches your own handler or
+   * the navigator, which can close the screen without the player first turning to portrait.
+   * @default true
+   */
+  backExitsFullscreen: boolean;
+  /**
    * Whether to enable double tap gestures to seek forward and backward.
    * @default true
    */

@@ -22,6 +22,7 @@ const defaultConfig: ResolvedConfig = {
   autoHideControls: true,
   autoHideDelay: 5000,
   autoPlay: true,
+  backExitsFullscreen: true,
   enableDoubleTapGestures: true,
   enablePanGestures: true,
   enableFullscreen: true,
