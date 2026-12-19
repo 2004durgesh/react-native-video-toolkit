@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0 (2026-12-19)
+
+* feat: add a config flag so android's back can leave an always-fullscreen screen ([fe265b9](https://github.com/2004durgesh/react-native-video-toolkit/commit/fe265b9))
+
 ## 2.1.0 (2026-12-12)
 
 * fix: follow the player's own pauses and keep a paused video paused on ios ([626989b](https://github.com/2004durgesh/react-native-video-toolkit/commit/626989b))
