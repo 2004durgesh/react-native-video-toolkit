@@ -273,10 +273,22 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
     subtitleTracks.onLoad();
   };
 
+  // The player whose load the app's `onLoad` has had. One that loaded before the listeners were added sent its
+  // `onLoad` to nobody, so the app gets the load the toolkit takes from the player's state, once.
+  const appLoadedFor = useRef<VideoPlayer | null>(null);
+  const loadApp = (data: OnLoadData) => {
+    if (appLoadedFor.current === player) return;
+    appLoadedFor.current = player;
+    (latest.current.events?.onLoad as EventHandler | undefined)?.(data);
+  };
+
   /** A new player, or one that drives the store again: handled from its own state if it has loaded. */
   const catchUp = (resumed: boolean) => {
     startSource();
-    if (player.status === 'readyToPlay') handleLoad(loadDataOf(player), resumed);
+    if (player.status !== 'readyToPlay') return;
+    const data = loadDataOf(player);
+    handleLoad(data, resumed);
+    loadApp(data);
   };
 
   /**
@@ -296,13 +308,19 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
   };
 
   const handlers: Partial<AllPlayerEvents> = {
-    onLoadStart: startSource,
+    onLoadStart: () => {
+      appLoadedFor.current = null;
+      startSource();
+    },
     onLoad: (data) => handleLoad(data),
     // iOS and the browser send `onLoad` before they report `readyToPlay`, so a player whose `onLoad`
     // came before the listeners is handled once it's ready. Android reports `readyToPlay` just
     // before its `onLoad`, which would then be handled without the video's size.
     onStatusChange: (status) => {
-      if (status === 'readyToPlay' && !loaded.current && Platform.OS !== 'android') handleLoad(loadDataOf(player));
+      if (status !== 'readyToPlay' || loaded.current || Platform.OS === 'android') return;
+      const data = loadDataOf(player);
+      handleLoad(data);
+      loadApp(data);
     },
     onProgress: (data: OnProgressData) => {
       // `bufferDuration` is how far past the playhead the player has buffered
@@ -387,6 +405,10 @@ const VideoSurfaceContent: FC<VideoSurfaceProps & { playerSource: VideoPlayerSou
       try {
         return [
           player.addEventListener(name, ((...args: unknown[]) => {
+            if (name === 'onLoad') {
+              if (appLoadedFor.current === player) return;
+              appLoadedFor.current = player;
+            }
             (latest.current.events?.[name] as EventHandler | undefined)?.(...args);
           }) as AllPlayerEvents[typeof name]),
         ];

@@ -130,6 +130,60 @@ describe('a new video in the same player', () => {
     expect(state().duration).toBe(42);
   });
 
+  it("gives the app's onLoad the load of a player that finished loading before anyone listened", async () => {
+    const onLoad = jest.fn();
+    await render(
+      player(
+        'file:///downloads/a.mp4',
+        {},
+        { events: { onLoad }, setup: (created) => Object.assign(created, { status: 'readyToPlay', duration: 42 }) }
+      )
+    );
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    expect(onLoad).toHaveBeenCalledWith(expect.objectContaining({ duration: 42 }));
+  });
+
+  it("gives the app's onLoad a load the toolkit takes as the player turns ready (iOS)", async () => {
+    const onLoad = jest.fn();
+    await render(
+      player(
+        'file:///downloads/a.mp4',
+        {},
+        { events: { onLoad }, setup: (created) => Object.assign(created, { status: 'loading' }) }
+      )
+    );
+    expect(onLoad).not.toHaveBeenCalled();
+    await send((current) => {
+      Object.assign(current, { status: 'readyToPlay', duration: 42 });
+      current.emit('onStatusChange', 'readyToPlay');
+    });
+    expect(onLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls the app's onLoad once when the player's own comes after the toolkit took the load (Android)", async () => {
+    const onLoad = jest.fn();
+    await render(
+      player(
+        'file:///downloads/a.mp4',
+        {},
+        { events: { onLoad }, setup: (created) => Object.assign(created, { status: 'readyToPlay', duration: 42 }) }
+      )
+    );
+    await send((current) =>
+      current.emit('onLoad', { currentTime: 0, duration: 42, width: 1920, height: 1080, orientation: 'landscape' })
+    );
+    expect(onLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls the app's onLoad again for the next source of the same player", async () => {
+    const onLoad = jest.fn();
+    await render(player('https://example.com/a.mp4', {}, { events: { onLoad } }));
+    await load();
+    await send((current) => current.emit('onLoadStart', { sourceType: 'network', source: {} as never }));
+    await load();
+    expect(onLoad).toHaveBeenCalledTimes(2);
+  });
+
   it('starts the position where the player starts the video (`startPosition`)', async () => {
     await render(player('https://example.com/a.mp4'));
     await send((current) => current.load({ currentTime: 30 }));
