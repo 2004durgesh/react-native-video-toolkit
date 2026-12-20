@@ -1,5 +1,9 @@
 # Changelog
 
+## <small>2.2.1 (2026-12-20)</small>
+
+* fix: send the app's load event for a player that loaded before it listened ([3ccfaa9](https://github.com/2004durgesh/react-native-video-toolkit/commit/3ccfaa9))
+
 ## 2.2.0 (2026-12-19)
 
 * feat: add a config flag so android's back can leave an always-fullscreen screen ([fe265b9](https://github.com/2004durgesh/react-native-video-toolkit/commit/fe265b9))
